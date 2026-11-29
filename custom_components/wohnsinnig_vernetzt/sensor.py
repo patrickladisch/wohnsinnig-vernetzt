@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_PRESENCE,
     DEVICE_SECTION_PRESENCE_SENSORS,
     DEVICE_SECTION_PV,
@@ -43,6 +44,9 @@ async def async_setup_entry(
             WohnsinnigVernetztPvSurplusPowerSensor(coordinator, entry.entry_id),
             WohnsinnigVernetztPvBatterySocSensor(coordinator, entry.entry_id),
             WohnsinnigVernetztPresenceSensorsOverviewSensor(coordinator, entry.entry_id),
+            WohnsinnigVernetztMonitoringStatusSensor(coordinator, entry.entry_id),
+            WohnsinnigVernetztMonitoringAlertsCountSensor(coordinator, entry.entry_id),
+            WohnsinnigVernetztMonitoringLastEventSensor(coordinator, entry.entry_id),
         ]
     )
 
@@ -567,3 +571,85 @@ class WohnsinnigVernetztPresenceSensorsOverviewSensor(
             "personen_abwesend": snap["away_names"],
             "sensoren_details": snap["sensors"],
         }
+
+
+class WohnsinnigVernetztMonitoringStatusSensor(WohnsinnigVernetztEntity, SensorEntity):
+    """Zeigt Live-Status, überwachte Geräte und aktuelles Protokoll des Geräte Monitorings."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Status"
+    _unrecorded_attributes = frozenset({"watched_items", "protocol_recent", "auffaellige_liste"})
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "device_monitoring_status")
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.monitoring_manager.get_status_snapshot()["status"]
+
+    @property
+    def icon(self) -> str:
+        snap = self.coordinator.monitoring_manager.get_status_snapshot()
+        if not snap["enabled"]:
+            return "mdi:eye-off-outline"
+        return "mdi:alert-octagon" if snap["alert_count"] > 0 else "mdi:shield-check-outline"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        snap = self.coordinator.monitoring_manager.get_status_snapshot()
+        return {
+            "aktiv": snap["enabled"],
+            "push_aktiv": snap["push_enabled"],
+            "push_geraete": self.coordinator.get_effective_monitoring_notify_services(),
+            "regeln_anzahl": snap["rules_count"],
+            "ueberwachte_geraete": snap["watched_entities_count"],
+            "auffaellige_geraete": snap["alert_count"],
+            "auffaellige_liste": snap["alert_names"],
+            "watched_items": snap["watched_items"],
+            "protokoll_anzahl": snap["protocol_count"],
+            "protocol_recent": snap["protocol_recent"],
+            "letztes_ereignis": snap["last_event"],
+        }
+
+
+class WohnsinnigVernetztMonitoringAlertsCountSensor(WohnsinnigVernetztEntity, SensorEntity):
+    """Anzahl der aktuell auffälligen (z. B. offline) überwachten Geräte."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Auffällige Geräte"
+    _attr_native_unit_of_measurement = "Geräte"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "device_monitoring_alerts_count")
+
+    @property
+    def native_value(self) -> int:
+        return int(
+            self.coordinator.monitoring_manager.get_status_snapshot()["alert_count"]
+        )
+
+    @property
+    def icon(self) -> str:
+        return "mdi:alert-circle" if self.native_value > 0 else "mdi:check-circle-outline"
+
+
+class WohnsinnigVernetztMonitoringLastEventSensor(WohnsinnigVernetztEntity, SensorEntity):
+    """Zeigt die letzte protokollierte Zustandsänderung im Geräte Monitoring."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Letztes Ereignis"
+    _attr_icon = "mdi:history"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "device_monitoring_last_event")
+
+    @property
+    def native_value(self) -> str:
+        last_ev = self.coordinator.monitoring_manager.last_event_text
+        return last_ev[:255] if last_ev else "Keine Ereignisse"

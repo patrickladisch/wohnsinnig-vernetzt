@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_PRESENCE,
     DEVICE_SECTION_PV,
     DEVICE_SECTION_WAKEUP,
@@ -36,6 +37,8 @@ async def async_setup_entry(
             WohnsinnigVernetztWakeUpAutoPauseSwitch(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpSunriseColorSwitch(coordinator, entry.entry_id),
             WohnsinnigVernetztPvSurplusSwitch(coordinator, entry.entry_id),
+            WohnsinnigVernetztDeviceMonitoringSwitch(coordinator, entry.entry_id),
+            WohnsinnigVernetztMonitoringPushSwitch(coordinator, entry.entry_id),
         ]
     )
 
@@ -314,3 +317,74 @@ class WohnsinnigVernetztPvSurplusSwitch(WohnsinnigVernetztEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         await self.coordinator.pv_manager.async_set_enabled(False)
+
+
+class WohnsinnigVernetztDeviceMonitoringSwitch(WohnsinnigVernetztEntity, SwitchEntity):
+    """HAUPTSCHALTER für das Geräte Monitoring."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Geräte Monitoring"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "device_monitoring_enabled")
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.monitoring_manager.enabled
+
+    @property
+    def icon(self) -> str:
+        return (
+            "mdi:radar"
+            if self.coordinator.monitoring_manager.enabled
+            else "mdi:eye-off-outline"
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        snap = self.coordinator.monitoring_manager.get_status_snapshot()
+        return {
+            "status": snap["status"],
+            "regeln_anzahl": snap["rules_count"],
+            "ueberwachte_geraete": snap["watched_entities_count"],
+            "auffaellige_geraete": snap["alert_count"],
+            "protokoll_eintraege": snap["protocol_count"],
+        }
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.monitoring_manager.async_set_enabled(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.monitoring_manager.async_set_enabled(False)
+
+
+class WohnsinnigVernetztMonitoringPushSwitch(WohnsinnigVernetztEntity, SwitchEntity):
+    """Aktiviert oder deaktiviert Handy-Push-Meldungen für das Geräte Monitoring."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Monitoring-Push aktiv"
+    _attr_icon = "mdi:bell-ring-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "monitoring_push_enabled")
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.monitoring_manager.push_enabled
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "push_geraete": self.coordinator.get_effective_monitoring_notify_services(),
+        }
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.monitoring_manager.async_set_push_enabled(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.monitoring_manager.async_set_push_enabled(False)

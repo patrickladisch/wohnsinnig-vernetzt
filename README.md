@@ -2,7 +2,8 @@
 
 Die offizielle Smart-Home-Integration zum Podcast **Wohnsinnig vernetzt** (von Niels und Patrick – [wohnsinnigvernetzt.de](https://www.wohnsinnigvernetzt.de)).
 
-## Features (v2.12.1)
+## Features (v2.13.0)
+- **Geräte Monitoring (Offline- & Zustands-Überwachung mit Protokoll & Handy-Push):** Überwache beliebige Lampen, Schalter, Sensoren oder Geräte auf definierte Zustände (z. B. `unavailable`/`unknown` wenn eine Lampe offline geht, `off`, `on`, eigene Zustände oder jede Änderung). Schreibt alle Änderungen dauerhaft ins Protokoll und schickt auf Wunsch einen Push ans frei wählbare Handy.
 - **Kombinierte Anwesenheitssensoren (Personen & Alarmanlage):** Erstelle beliebig viele eigene `binary_sensor`-Entitäten (z. B. für dich, Frau, Kind) plus den automatischen Sammel-Sensor `Jemand zuhause`. Kombiniert GPS/Person, WLAN (Router-Tracker oder Handy-SSID), Bewegungsmelder-Timeout (keine Bewegung seit X Min) und optionale Extras – perfekt als fehlalarmfreier Auslöser für Alarmanlagen.
 - **PV-Überschuss & Solar-Manager:** Führt bei PV-Überschuss (Watt) und/oder PV-Akku-Füllstand (%) beliebig viele konfigurierbare Aktionen aus (Steckdosen für Werkzeug-Akkus, Geschirrspüler, Wallbox, Skripte, Szenen) – inkl. Wolkenfilter, Hysterese, Auto-Aus und 1×-pro-Tag-Modus.
 - **Wake-Up Light (Sonnenaufgang 0 % → 100 %):** Wähle eine oder mehrere Lampen, verknüpfe direkt deinen **Handy-Wecker (Next Alarm Sensor)** oder definiere eine feste Zielzeit (100 % um) bzw. Startzeit sowie die Dimm-Dauer (z. B. 30 Min) optional eine **Auto-Aus-Zeit** sowie einen **definierten Nach-Weck-Zustand** (Helligkeit in %, Farbtemperatur in Kelvin oder feste Farbe), damit morgens ein passender Tageszustand steht und abends wieder deine gewohnte Stimmung herrscht. Betroffene Lampen-Automationen werden während des Dimmens automatisch deaktiviert und danach wieder aktiviert.
@@ -23,6 +24,7 @@ Die offizielle Smart-Home-Integration zum Podcast **Wohnsinnig vernetzt** (von N
 
 ## Dashboard-Karten
 - Podcast-Player: `type: custom:wohnsinnig-vernetzt-card`
+- Geräte Monitoring: `type: custom:wohnsinnig-vernetzt-monitoring-card`
 - Anwesenheitssensoren: `type: custom:wohnsinnig-vernetzt-presence-sensors-card`
 - PV-Überschuss: `type: custom:wohnsinnig-vernetzt-pv-card`
 - Wake-Up Light: `type: custom:wohnsinnig-vernetzt-wakeup-card`
@@ -31,8 +33,8 @@ Die offizielle Smart-Home-Integration zum Podcast **Wohnsinnig vernetzt** (von N
 - Batterie-Check: `type: custom:wohnsinnig-vernetzt-battery-card`
 - Stille Sensoren: `type: custom:wohnsinnig-vernetzt-silent-sensors-card`
 
-## Aufgeräumte 7-Bereiche-Struktur in Home Assistant
-Die Integration legt automatisch 7 übersichtliche Geräte an, damit Steuerung und Sensoren sauber getrennt bleiben:
+## Aufgeräumte 8-Bereiche-Struktur in Home Assistant
+Die Integration legt automatisch 8 übersichtliche Geräte an, damit Steuerung und Sensoren sauber getrennt bleiben:
 1. **Wohnsinnig vernetzt – Audio & Podcast** (Player, Episoden, Infografik, Push & Eilmeldungen)
 2. **Wohnsinnig vernetzt – Anwesenheitssimulation** (Hauptschalter, Status & direkter Button **Konfiguration öffnen**)
 3. **Wohnsinnig vernetzt – Blueprints** (Auswahl, 1-Klick-Import & native Updates)
@@ -40,3 +42,4 @@ Die Integration legt automatisch 7 übersichtliche Geräte an, damit Steuerung u
 5. **Wohnsinnig vernetzt – Wake-Up Light** (Hauptschalter, Handy-Wecker, Zeitmodus, Uhrzeit, Dimm-Dauer, Auto-Aus & Direkt-Konfiguration)
 6. **Wohnsinnig vernetzt – PV-Überschuss** (Hauptschalter, Live-Überschuss & PV-Akku, unbegrenzte Aktionen mit Wolkenfilter & Direkt-Konfiguration)
 7. **Wohnsinnig vernetzt – Anwesenheitssensoren** (Sammel-Sensor „Jemand zuhause“ + beliebig viele Personen-/Alarmanlagen-Sensoren mit Standort, WLAN & Bewegungsmelder-Timeout)
+8. **Wohnsinnig vernetzt – Geräte Monitoring** (Überwachung beliebiger Geräte/Sensoren, Live-Protokoll & frei wählbarer Handy-Push)

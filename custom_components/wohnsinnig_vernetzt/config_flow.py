@@ -25,6 +25,9 @@ from .const import (
     CONF_BATTERY_THRESHOLD,
     CONF_BLUEPRINTS_URL,
     CONF_LOGO_URL,
+    CONF_MONITORING_NOTIFY_SERVICES,
+    CONF_MONITORING_PUSH_ENABLED,
+    CONF_MONITORING_RULES,
     CONF_NOTIFY_SERVICE,
     CONF_NOTIFY_SERVICES,
     CONF_PRESENCE_AUTO_PAUSE_MOTION,
@@ -61,6 +64,10 @@ from .const import (
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_BLUEPRINTS_URL,
     DEFAULT_LOGO_URL,
+    DEFAULT_MONITORING_FOR_SECONDS,
+    DEFAULT_MONITORING_PUSH_ENABLED,
+    MONITORING_PRESET_LABELS,
+    MONITORING_PRESET_OFFLINE,
     DEFAULT_NOTIFY_SERVICES,
     DEFAULT_PRESENCE_AUTO_PAUSE_MOTION,
     DEFAULT_PRESENCE_AWAY_DELAY,
@@ -103,6 +110,11 @@ from .notify_helpers import get_mobile_app_services, get_notify_choices
 from .presence_simulation import (
     normalize_automation_entities,
     normalize_presence_entities,
+)
+from .device_monitoring import (
+    MONITORABLE_DOMAINS,
+    normalize_monitoring_rule,
+    normalize_monitoring_rules,
 )
 from .presence_sensors import (
     EXTRA_DOMAINS,
@@ -664,6 +676,75 @@ def _build_add_presence_sensor_schema() -> vol.Schema:
     )
 
 
+def _build_device_monitoring_push_schema(hass: HomeAssistant, defaults: dict) -> vol.Schema:
+    raw_notify = defaults.get(CONF_MONITORING_NOTIFY_SERVICES)
+    if raw_notify is None:
+        raw_notify = defaults.get(
+            CONF_NOTIFY_SERVICES,
+            defaults.get(CONF_NOTIFY_SERVICE, DEFAULT_NOTIFY_SERVICES),
+        )
+    current_notify = normalize_notify_services(raw_notify)
+    choices = [
+        selector.SelectOptionDict(value=svc_id, label=label)
+        for svc_id, label in get_notify_choices(hass, current_notify)
+        if svc_id != NOTIFY_NONE
+    ]
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_MONITORING_PUSH_ENABLED,
+                default=bool(
+                    defaults.get(
+                        CONF_MONITORING_PUSH_ENABLED, DEFAULT_MONITORING_PUSH_ENABLED
+                    )
+                ),
+            ): bool,
+            vol.Optional(
+                CONF_MONITORING_NOTIFY_SERVICES,
+                default=current_notify,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=choices,
+                    multiple=True,
+                    custom_value=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        }
+    )
+
+
+def _build_device_monitoring_add_schema() -> vol.Schema:
+    preset_opts = [
+        selector.SelectOptionDict(value=k, label=v)
+        for k, v in MONITORING_PRESET_LABELS.items()
+    ]
+    return vol.Schema(
+        {
+            vol.Required("name", default="Küche Licht Offline"): str,
+            vol.Required("entity_ids"): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=list(MONITORABLE_DOMAINS),
+                    multiple=True,
+                )
+            ),
+            vol.Required("preset", default=MONITORING_PRESET_OFFLINE): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=preset_opts,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional("watch_states", default=""): str,
+            vol.Required("for_seconds", default=DEFAULT_MONITORING_FOR_SECONDS): vol.All(
+                vol.Coerce(int), vol.Range(min=0, max=3600)
+            ),
+            vol.Required("push_enabled", default=True): bool,
+            vol.Required("notify_recovery", default=True): bool,
+            vol.Required("log_all_changes", default=True): bool,
+        }
+    )
+
+
 class WohnsinnigVernetztConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Einrichtungsassistent für Wohnsinnig vernetzt."""
 
@@ -744,12 +825,87 @@ class WohnsinnigVernetztOptionsFlow(config_entries.OptionsFlow):
             current[CONF_PRESENCE_SENSORS] = list(
                 coordinator.presence_sensors_manager.sensor_defs
             )
+            current[CONF_MONITORING_RULES] = list(coordinator.monitoring_manager.rules)
+            current[CONF_MONITORING_PUSH_ENABLED] = (
+                coordinator.monitoring_manager.push_enabled
+            )
+            current[CONF_MONITORING_NOTIFY_SERVICES] = list(
+                coordinator.get_effective_monitoring_notify_services()
+            )
         return current
 
     async def async_step_init(self, user_input=None):
         return self.async_show_menu(
             step_id="init",
-            menu_options=["presence_sensors", "pv", "wakeup", "presence", "monitoring", "podcast"],
+            menu_options=["device_monitoring", "presence_sensors", "pv", "wakeup", "presence", "monitoring", "podcast"],
+        )
+
+    async def async_step_device_monitoring(self, user_input=None):
+        current = self._current_merged()
+        rules = normalize_monitoring_rules(current.get(CONF_MONITORING_RULES))
+        opts = ["device_monitoring_add", "device_monitoring_push"]
+        if rules:
+            opts.append("device_monitoring_delete")
+        return self.async_show_menu(step_id="device_monitoring", menu_options=opts)
+
+    async def async_step_device_monitoring_push(self, user_input=None):
+        current = self._current_merged()
+        if user_input is not None:
+            merged = {**current, **user_input}
+            merged[CONF_MONITORING_NOTIFY_SERVICES] = normalize_notify_services(
+                merged.get(CONF_MONITORING_NOTIFY_SERVICES)
+            )
+            return self.async_create_entry(title="", data=merged)
+
+        return self.async_show_form(
+            step_id="device_monitoring_push",
+            data_schema=_build_device_monitoring_push_schema(self.hass, current),
+        )
+
+    async def async_step_device_monitoring_add(self, user_input=None):
+        current = self._current_merged()
+        if user_input is not None:
+            rules = normalize_monitoring_rules(current.get(CONF_MONITORING_RULES))
+            new_rule = normalize_monitoring_rule(user_input, index=len(rules) + 1)
+            if new_rule is not None:
+                rules.append(new_rule)
+            merged = {**current, CONF_MONITORING_RULES: rules}
+            return self.async_create_entry(title="", data=merged)
+
+        return self.async_show_form(
+            step_id="device_monitoring_add",
+            data_schema=_build_device_monitoring_add_schema(),
+        )
+
+    async def async_step_device_monitoring_delete(self, user_input=None):
+        current = self._current_merged()
+        rules = normalize_monitoring_rules(current.get(CONF_MONITORING_RULES))
+        if user_input is not None:
+            to_delete = set(user_input.get("delete_ids") or [])
+            remaining = [r for r in rules if r["id"] not in to_delete]
+            merged = {**current, CONF_MONITORING_RULES: remaining}
+            return self.async_create_entry(title="", data=merged)
+
+        del_opts = [
+            selector.SelectOptionDict(
+                value=r["id"],
+                label=f"{r['name']} ({len(r['entity_ids'])} Geräte)",
+            )
+            for r in rules
+        ]
+        schema = vol.Schema(
+            {
+                vol.Optional("delete_ids", default=[]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=del_opts,
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="device_monitoring_delete", data_schema=schema
         )
 
     async def async_step_presence_sensors(self, user_input=None):

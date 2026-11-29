@@ -6379,9 +6379,1158 @@ window.__wvOpenPresenceSensorsConfigDialog = function (hass) {
   dlg.open(activeHass);
 };
 
-// Doppelte Event- & State-Bridge für Anwesenheitssimulation, Wake-Up Light, PV-Überschuss & Anwesenheitssensoren
-if (!window.__wvConfigBridgeV5Initialized) {
-  window.__wvConfigBridgeV5Initialized = true;
+class WohnsinnigVernetztMonitoringCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = { title: "Geräte Monitoring" };
+    this._tab = "devices"; // devices | log
+    this._busy = false;
+    this._lastKey = null;
+  }
+
+  static getStubConfig() {
+    return { title: "Geräte Monitoring" };
+  }
+
+  connectedCallback() {
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    this._render();
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "Geräte Monitoring",
+      ...(config || {}),
+    };
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    this._render();
+  }
+
+  _findEntities(hass) {
+    if (!hass || !hass.states) return { sw: null, sensor: null };
+    const sw =
+      hass.states["switch.wohnsinnig_vernetzt_geraete_monitoring_geraete_monitoring"] ||
+      Object.values(hass.states).find(
+        (s) =>
+          s.entity_id.startsWith("switch.wohnsinnig_vernetzt") &&
+          s.attributes &&
+          "protokoll_eintraege" in s.attributes &&
+          "ueberwachte_geraete" in s.attributes
+      );
+    const sensor =
+      hass.states["sensor.wohnsinnig_vernetzt_geraete_monitoring_status"] ||
+      Object.values(hass.states).find(
+        (s) =>
+          s.entity_id.startsWith("sensor.wohnsinnig_vernetzt") &&
+          s.attributes &&
+          "watched_items" in s.attributes &&
+          "protocol_recent" in s.attributes
+      );
+    return { sw, sensor };
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    const { sw, sensor } = this._findEntities(hass);
+    const attrs = sensor?.attributes || {};
+    const key = [
+      sw ? sw.state : "",
+      sensor ? sensor.state : "",
+      attrs.auffaellige_geraete ?? "",
+      attrs.ueberwachte_geraete ?? "",
+      attrs.protokoll_anzahl ?? "",
+      attrs.letztes_ereignis ?? "",
+      this._tab,
+    ].join("|");
+    if (key !== this._lastKey) {
+      this._lastKey = key;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return 4;
+  }
+
+  async _toggleMaster(ev) {
+    if (ev) ev.stopPropagation();
+    if (!this._hass || this._busy) return;
+    const { sw } = this._findEntities(this._hass);
+    if (!sw) return;
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callService("switch", sw.state === "on" ? "turn_off" : "turn_on", {
+        entity_id: sw.entity_id,
+      });
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _render() {
+    if (!this.shadowRoot || this.shadowRoot.innerHTML === "") return;
+    const { sw, sensor } = this._findEntities(this._hass);
+    const isOn = sw?.state === "on";
+    const attrs = sensor?.attributes || {};
+    const items = Array.isArray(attrs.watched_items) ? attrs.watched_items : [];
+    const logs = Array.isArray(attrs.protocol_recent) ? attrs.protocol_recent : [];
+    const alerts = Number(attrs.auffaellige_geraete || 0);
+    const watched = Number(attrs.ueberwachte_geraete || 0);
+    const logCount = Number(attrs.protokoll_anzahl || 0);
+
+    const titleEl = this.shadowRoot.getElementById("dm-title");
+    const subEl = this.shadowRoot.getElementById("dm-sub");
+    const masterBtn = this.shadowRoot.getElementById("dm-master");
+    const pillsEl = this.shadowRoot.getElementById("dm-pills");
+    const tabDev = this.shadowRoot.getElementById("dm-tab-dev");
+    const tabLog = this.shadowRoot.getElementById("dm-tab-log");
+    const bodyEl = this.shadowRoot.getElementById("dm-body");
+
+    if (titleEl) titleEl.textContent = this._config.title || "Geräte Monitoring";
+    if (subEl) subEl.textContent = sensor ? sensor.state : "Noch keine Geräte überwacht";
+    if (masterBtn) {
+      masterBtn.disabled = this._busy || !sw;
+      masterBtn.className = `dm-master ${isOn ? "on" : "off"}`;
+      masterBtn.textContent = this._busy ? "…" : isOn ? "AKTIV" : "AUS";
+    }
+    if (pillsEl) {
+      pillsEl.innerHTML = `
+        <span class="dm-pill">👁️ ${watched} überwacht</span>
+        <span class="dm-pill ${alerts > 0 ? "alert" : "ok"}">${alerts > 0 ? `⚠️ ${alerts} auffällig` : "✅ Alle OK"}</span>
+        <span class="dm-pill">📝 ${logCount} Einträge</span>
+      `;
+    }
+    if (tabDev) tabDev.classList.toggle("active", this._tab === "devices");
+    if (tabLog) tabLog.classList.toggle("active", this._tab === "log");
+
+    if (!bodyEl) return;
+    bodyEl.innerHTML = "";
+
+    if (this._tab === "devices") {
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "dm-empty";
+        empty.textContent = "Tippe oben rechts auf ⚙️, um Geräte oder Sensoren zu überwachen.";
+        bodyEl.appendChild(empty);
+        return;
+      }
+      const sorted = [...items].sort((a, b) => (a.is_alert === b.is_alert ? 0 : a.is_alert ? -1 : 1));
+      sorted.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = `dm-row ${it.is_alert ? "alert" : ""}`;
+
+        const dot = document.createElement("span");
+        dot.className = `dm-dot ${it.is_alert ? "alert" : "ok"}`;
+
+        const left = document.createElement("div");
+        left.className = "dm-row-left";
+        const name = document.createElement("div");
+        name.className = "dm-row-name";
+        name.textContent = it.name;
+        const meta = document.createElement("div");
+        meta.className = "dm-row-meta";
+        meta.textContent = `${it.rule_name} • ${it.target_desc}`;
+        left.appendChild(name);
+        left.appendChild(meta);
+
+        const st = document.createElement("span");
+        st.className = `dm-st ${it.is_alert ? "alert" : ""}`;
+        st.textContent = it.state;
+
+        row.appendChild(dot);
+        row.appendChild(left);
+        row.appendChild(st);
+        bodyEl.appendChild(row);
+      });
+    } else {
+      if (!logs.length) {
+        const empty = document.createElement("div");
+        empty.className = "dm-empty";
+        empty.textContent = "Noch keine Zustandsänderungen protokolliert.";
+        bodyEl.appendChild(empty);
+        return;
+      }
+      logs.slice(0, 15).forEach((ev) => {
+        const row = document.createElement("div");
+        row.className = `dm-log-row ${ev.kind || "change"}`;
+
+        const time = document.createElement("span");
+        time.className = "dm-log-time";
+        time.textContent = `${ev.date || ""} ${ev.hhmm || ""}`.trim();
+
+        const txt = document.createElement("div");
+        txt.className = "dm-row-left";
+        const n = document.createElement("div");
+        n.className = "dm-row-name";
+        n.textContent = `${ev.kind === "alert" ? "⚠️ " : ev.kind === "recovered" ? "✅ " : ""}${ev.name}`;
+        const m = document.createElement("div");
+        m.className = "dm-row-meta";
+        m.textContent = `${ev.old_state} → ${ev.new_state}${ev.pushed ? " • 📱 Push" : ""}`;
+        txt.appendChild(n);
+        txt.appendChild(m);
+
+        row.appendChild(time);
+        row.appendChild(txt);
+        bodyEl.appendChild(row);
+      });
+    }
+  }
+
+  _renderShell() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { padding: 14px 16px; color: var(--primary-text-color); }
+        .dm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .dm-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+        .dm-icon { width: 38px; height: 38px; border-radius: 12px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+        .dm-titles { min-width: 0; flex: 1; }
+        .dm-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dm-sub { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dm-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+        .dm-cfg { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); cursor: pointer; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+        .dm-cfg:hover { border-color: var(--primary-color); }
+        .dm-master { border: none; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 700; padding: 7px 14px; border-radius: 999px; }
+        .dm-master.on { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .dm-master.off { background: var(--secondary-background-color); color: var(--secondary-text-color); border: 1px solid var(--divider-color); }
+        .dm-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .dm-pill { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); }
+        .dm-pill.ok { color: var(--success-color, #4caf50); background: rgba(76, 175, 80, 0.15); }
+        .dm-pill.alert { color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.16); }
+        .dm-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+        .dm-tab { padding: 6px 8px; border-radius: 9px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--secondary-text-color); font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+        .dm-tab.active { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .dm-body { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+        .dm-empty { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 12px 4px; }
+        .dm-row, .dm-log-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--secondary-background-color); }
+        .dm-row.alert { border: 1px solid rgba(219, 68, 55, 0.45); background: rgba(219, 68, 55, 0.08); }
+        .dm-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .dm-dot.ok { background: var(--success-color, #4caf50); }
+        .dm-dot.alert { background: var(--error-color, #db4437); box-shadow: 0 0 0 3px rgba(219, 68, 55, 0.22); }
+        .dm-row-left { min-width: 0; flex: 1; }
+        .dm-row-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dm-row-meta { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dm-st { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--card-background-color); color: var(--secondary-text-color); flex-shrink: 0; }
+        .dm-st.alert { color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.16); }
+        .dm-log-time { font-size: 10px; font-weight: 600; color: var(--secondary-text-color); flex-shrink: 0; min-width: 64px; }
+      </style>
+      <ha-card>
+        <div class="dm-head">
+          <div class="dm-left">
+            <div class="dm-icon">📡</div>
+            <div class="dm-titles">
+              <div id="dm-title" class="dm-title">Geräte Monitoring</div>
+              <div id="dm-sub" class="dm-sub"></div>
+            </div>
+          </div>
+          <div class="dm-actions">
+            <button id="dm-cfg" class="dm-cfg" type="button" title="Geräte Monitoring & Protokoll öffnen">⚙️</button>
+            <button id="dm-master" class="dm-master off" type="button">AUS</button>
+          </div>
+        </div>
+        <div id="dm-pills" class="dm-pills"></div>
+        <div class="dm-tabs">
+          <button id="dm-tab-dev" class="dm-tab active" type="button">👁️ Überwachte Geräte</button>
+          <button id="dm-tab-log" class="dm-tab" type="button">📝 Protokoll</button>
+        </div>
+        <div id="dm-body" class="dm-body"></div>
+      </ha-card>
+    `;
+
+    this.shadowRoot.getElementById("dm-master").addEventListener("click", (ev) => this._toggleMaster(ev));
+    this.shadowRoot.getElementById("dm-cfg").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (window.__wvOpenMonitoringConfigDialog) {
+        window.__wvOpenMonitoringConfigDialog(this._hass);
+      }
+    });
+    this.shadowRoot.getElementById("dm-tab-dev").addEventListener("click", () => {
+      this._tab = "devices";
+      this._render();
+    });
+    this.shadowRoot.getElementById("dm-tab-log").addEventListener("click", () => {
+      this._tab = "log";
+      this._render();
+    });
+  }
+}
+
+if (!customElements.get("wohnsinnig-vernetzt-monitoring-card")) {
+  customElements.define("wohnsinnig-vernetzt-monitoring-card", WohnsinnigVernetztMonitoringCard);
+}
+if (!window.customCards.some((c) => c.type === "wohnsinnig-vernetzt-monitoring-card")) {
+  window.customCards.push({
+    type: "wohnsinnig-vernetzt-monitoring-card",
+    name: "Wohnsinnig vernetzt Geräte Monitoring",
+    description: "Überwacht Geräte, Sensoren & Zustände inkl. Live-Protokoll und Handy-Push.",
+  });
+}
+
+class WohnsinnigVernetztMonitoringConfigDialog extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._loading = true;
+    this._saving = false;
+    this._error = "";
+    this._savedMsg = "";
+    this._mainTab = "rules"; // rules | log
+    this._logFilter = "all"; // all | alert
+    this._logSearch = "";
+    this._pushEnabled = true;
+    this._notifyServices = [];
+    this._availableNotify = [];
+    this._rules = [];
+    this._protocol = [];
+    this._availableEntities = [];
+    this._editingIndex = null;
+    this._draft = null;
+    this._entitySearch = "";
+  }
+
+  open(hass) {
+    this._hass = hass;
+    this._loading = true;
+    this._saving = false;
+    this._error = "";
+    this._savedMsg = "";
+    this._mainTab = "rules";
+    this._editingIndex = null;
+    this._draft = null;
+    this._entitySearch = "";
+    this._logSearch = "";
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    const nativeDlg = this.shadowRoot.getElementById("dmd-native");
+    this.style.display = "block";
+    if (nativeDlg) {
+      if (typeof nativeDlg.showModal === "function") {
+        if (!nativeDlg.open) {
+          try {
+            nativeDlg.showModal();
+          } catch (_) {
+            nativeDlg.setAttribute("open", "");
+          }
+        }
+      } else {
+        nativeDlg.setAttribute("open", "");
+      }
+    }
+    this._renderBody();
+    this._loadConfig();
+  }
+
+  close() {
+    const nativeDlg = this.shadowRoot && this.shadowRoot.getElementById("dmd-native");
+    if (nativeDlg) {
+      if (typeof nativeDlg.close === "function" && nativeDlg.open) {
+        try {
+          nativeDlg.close();
+        } catch (_) {
+          nativeDlg.removeAttribute("open");
+        }
+      } else {
+        nativeDlg.removeAttribute("open");
+      }
+    }
+    this.style.display = "none";
+  }
+
+  async _loadConfig() {
+    if (!this._hass) return;
+    try {
+      const data = await this._hass.callApi("GET", "wohnsinnig_vernetzt/device_monitoring_config");
+      this._pushEnabled = data.push_enabled !== false;
+      this._notifyServices = Array.isArray(data.notify_services) ? [...data.notify_services] : [];
+      this._availableNotify = Array.isArray(data.available_notify_services) ? data.available_notify_services : [];
+      this._rules = Array.isArray(data.rules)
+        ? data.rules.map((r) => ({ ...r, entity_ids: [...(r.entity_ids || [])], watch_states: [...(r.watch_states || [])] }))
+        : [];
+      this._protocol = Array.isArray(data.protocol) ? data.protocol : [];
+      this._availableEntities = Array.isArray(data.available_entities) ? data.available_entities : [];
+      this._loading = false;
+      this._error = "";
+      this._renderBody();
+    } catch (err) {
+      this._loading = false;
+      this._error = err?.body?.error || err?.message || "Geräte Monitoring konnte nicht geladen werden.";
+      this._renderBody();
+    }
+  }
+
+  async _saveConfig() {
+    if (!this._hass || this._saving) return;
+    if (this._editingIndex !== null && this._draft) {
+      if (!this._commitDraft()) return;
+    }
+    this._saving = true;
+    this._error = "";
+    this._savedMsg = "";
+    this._updateFooter();
+
+    try {
+      await this._hass.callApi("POST", "wohnsinnig_vernetzt/device_monitoring_config", {
+        push_enabled: this._pushEnabled,
+        notify_services: this._notifyServices,
+        rules: this._rules,
+      });
+      this._saving = false;
+      this._savedMsg = "Gespeichert! Geräte Monitoring überwacht deine Auswahl…";
+      this._updateFooter();
+      setTimeout(() => this.close(), 850);
+    } catch (err) {
+      this._saving = false;
+      this._error = err?.body?.error || err?.message || "Speichern fehlgeschlagen.";
+      this._updateFooter();
+    }
+  }
+
+  async _runAction(action) {
+    if (!this._hass) return;
+    try {
+      await this._hass.callApi("POST", "wohnsinnig_vernetzt/device_monitoring_action", { action });
+      if (action === "clear_log") {
+        this._protocol = [];
+        this._savedMsg = "Protokoll geleert.";
+        this._renderProtocolTab();
+        this._updateFooter();
+      } else if (action === "test_push") {
+        this._savedMsg = "Test-Push wurde gesendet!";
+        this._updateFooter();
+      }
+    } catch (err) {
+      this._error = err?.body?.error || err?.message || "Aktion fehlgeschlagen.";
+      this._updateFooter();
+    }
+  }
+
+  _startNewRule(preset) {
+    const p = preset || "offline";
+    const names = {
+      offline: "Gerät Offline / Verbindung verloren",
+      off: "Gerät ausgeschaltet",
+      on: "Gerät eingeschaltet",
+      any: "Zustands-Protokoll",
+      custom: "Eigene Überwachung",
+    };
+    this._editingIndex = -1;
+    this._draft = {
+      id: `mon_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: names[p] || "Neue Überwachung",
+      enabled: true,
+      entity_ids: [],
+      preset: p,
+      watch_states: p === "offline" ? ["unavailable", "unknown"] : p === "off" ? ["off"] : p === "on" ? ["on"] : p === "any" ? ["*"] : [],
+      for_seconds: p === "offline" ? 30 : 0,
+      push_enabled: true,
+      notify_recovery: p === "offline",
+      log_all_changes: true,
+    };
+    this._entitySearch = "";
+    this._error = "";
+    this._renderBody();
+  }
+
+  _startEditRule(idx) {
+    if (idx < 0 || idx >= this._rules.length) return;
+    const r = this._rules[idx];
+    this._editingIndex = idx;
+    this._draft = {
+      ...r,
+      entity_ids: [...(r.entity_ids || [])],
+      watch_states: [...(r.watch_states || [])],
+    };
+    this._entitySearch = "";
+    this._error = "";
+    this._renderBody();
+  }
+
+  _commitDraft() {
+    if (!this._draft) return true;
+    const d = this._draft;
+    if (!d.name || !d.name.trim()) {
+      this._error = "Bitte einen Namen für die Überwachung eingeben.";
+      this._updateFooter();
+      return false;
+    }
+    if (!d.entity_ids || !d.entity_ids.length) {
+      this._error = "Bitte wähle mindestens ein Gerät oder einen Sensor aus.";
+      this._updateFooter();
+      return false;
+    }
+    const clean = { ...d, name: d.name.trim() };
+    if (this._editingIndex === -1) {
+      this._rules.push(clean);
+    } else if (this._editingIndex >= 0 && this._editingIndex < this._rules.length) {
+      this._rules[this._editingIndex] = clean;
+    }
+    this._editingIndex = null;
+    this._draft = null;
+    this._error = "";
+    this._renderBody();
+    return true;
+  }
+
+  _describeTarget(r) {
+    if (r.preset === "offline") return "Offline (unavailable / unknown)";
+    if (r.preset === "off") return "Zustand: AUS";
+    if (r.preset === "on") return "Zustand: AN";
+    if (r.preset === "any") return "Jede Änderung";
+    return `Zustand: ${(r.watch_states || []).join(", ") || "—"}`;
+  }
+
+  _entityName(eid) {
+    const found = this._availableEntities.find((e) => e.entity_id === eid);
+    return found ? found.name : eid;
+  }
+
+  _renderPushBar() {
+    const pushCb = this.shadowRoot.getElementById("dmd-push-en");
+    const sel = this.shadowRoot.getElementById("dmd-notify-sel");
+    if (pushCb) pushCb.checked = this._pushEnabled;
+    if (sel) {
+      sel.innerHTML = "";
+      this._availableNotify.forEach((optItem) => {
+        const opt = document.createElement("option");
+        opt.value = optItem.value;
+        opt.textContent = optItem.label;
+        sel.appendChild(opt);
+      });
+      sel.value = this._notifyServices.length ? this._notifyServices[0] : "__none__";
+    }
+  }
+
+  _renderRulesList() {
+    const wrap = this.shadowRoot.getElementById("dmd-rules-list");
+    const cnt = this.shadowRoot.getElementById("dmd-rules-cnt");
+    if (cnt) cnt.textContent = `${this._rules.length} ${this._rules.length === 1 ? "Regel" : "Regeln"}`;
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    if (!this._rules.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.textContent = "Noch keine Geräte-Überwachung angelegt. Starte einfach über eine der Vorlagen oben (z. B. 🔌 Offline).";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    this._rules.forEach((r, idx) => {
+      const card = document.createElement("div");
+      card.className = `rule-card ${r.enabled === false ? "disabled" : ""}`;
+
+      const info = document.createElement("div");
+      info.className = "rule-info";
+      const title = document.createElement("div");
+      title.className = "rule-name";
+      title.textContent = r.name;
+      const meta = document.createElement("div");
+      meta.className = "rule-meta";
+      const extras = [];
+      if (r.for_seconds > 0) extras.push(`ab ${r.for_seconds}s`);
+      if (r.push_enabled) extras.push("📱 Push");
+      meta.textContent = `${r.entity_ids.length} ${r.entity_ids.length === 1 ? "Gerät" : "Geräte"} • ${this._describeTarget(r)}${extras.length ? ` • ${extras.join(" · ")}` : ""}`;
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const ctrls = document.createElement("div");
+      ctrls.className = "rule-ctrls";
+
+      const tog = document.createElement("button");
+      tog.type = "button";
+      tog.className = "icon-btn";
+      tog.title = r.enabled === false ? "Aktivieren" : "Pausieren";
+      tog.textContent = r.enabled === false ? "⏸" : "✅";
+      tog.addEventListener("click", () => {
+        r.enabled = r.enabled === false ? true : false;
+        this._renderRulesList();
+      });
+
+      const ed = document.createElement("button");
+      ed.type = "button";
+      ed.className = "icon-btn";
+      ed.title = "Bearbeiten";
+      ed.textContent = "✏️";
+      ed.addEventListener("click", () => this._startEditRule(idx));
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "icon-btn danger";
+      del.title = "Löschen";
+      del.textContent = "🗑️";
+      del.addEventListener("click", () => {
+        this._rules.splice(idx, 1);
+        this._renderRulesList();
+      });
+
+      ctrls.appendChild(tog);
+      ctrls.appendChild(ed);
+      ctrls.appendChild(del);
+      card.appendChild(info);
+      card.appendChild(ctrls);
+      wrap.appendChild(card);
+    });
+  }
+
+  _renderProtocolTab() {
+    const wrap = this.shadowRoot.getElementById("dmd-log-list");
+    const cnt = this.shadowRoot.getElementById("dmd-log-cnt");
+    const fAll = this.shadowRoot.getElementById("dmd-lf-all");
+    const fAlert = this.shadowRoot.getElementById("dmd-lf-alert");
+    if (fAll) fAll.classList.toggle("active", this._logFilter === "all");
+    if (fAlert) fAlert.classList.toggle("active", this._logFilter === "alert");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    const q = this._logSearch.trim().toLowerCase();
+    const filtered = this._protocol.filter((e) => {
+      if (this._logFilter === "alert" && e.kind !== "alert" && e.kind !== "recovered") {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(e.name || "").toLowerCase().includes(q) ||
+        String(e.entity_id || "").toLowerCase().includes(q) ||
+        String(e.rule_name || "").toLowerCase().includes(q) ||
+        String(e.new_state || "").toLowerCase().includes(q)
+      );
+    });
+
+    if (cnt) cnt.textContent = `${filtered.length} Einträge`;
+
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.textContent = "Keine Protokoll-Einträge vorhanden.";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    filtered.slice(0, 100).forEach((e) => {
+      const row = document.createElement("div");
+      row.className = `log-row ${e.kind || "change"}`;
+
+      const ts = document.createElement("div");
+      ts.className = "log-ts";
+      ts.textContent = `${e.date || ""} ${e.time || ""}`.trim();
+
+      const body = document.createElement("div");
+      body.className = "log-body";
+      const n = document.createElement("div");
+      n.className = "log-name";
+      n.textContent = `${e.kind === "alert" ? "⚠️ " : e.kind === "recovered" ? "✅ " : "• "}${e.name}`;
+      const sub = document.createElement("div");
+      sub.className = "log-sub";
+      sub.textContent = `${e.old_state} → ${e.new_state}  (${e.rule_name})${e.pushed ? "  📱" : ""}`;
+      body.appendChild(n);
+      body.appendChild(sub);
+
+      row.appendChild(ts);
+      row.appendChild(body);
+      wrap.appendChild(row);
+    });
+  }
+
+  _renderEditorEntities() {
+    const d = this._draft;
+    if (!d) return;
+
+    const strip = this.shadowRoot.getElementById("dmd-sel-strip");
+    if (strip) {
+      strip.innerHTML = "";
+      (d.entity_ids || []).forEach((eid) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "sel-chip";
+        chip.textContent = `${this._entityName(eid)} ×`;
+        chip.addEventListener("click", () => {
+          d.entity_ids = d.entity_ids.filter((x) => x !== eid);
+          this._renderEditorEntities();
+        });
+        strip.appendChild(chip);
+      });
+      strip.style.display = d.entity_ids.length ? "flex" : "none";
+    }
+
+    const wrap = this.shadowRoot.getElementById("dmd-ent-list");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    const selSet = new Set(d.entity_ids || []);
+    const q = this._entitySearch.trim().toLowerCase();
+    const sorted = [...this._availableEntities].sort((a, b) => {
+      const as = selSet.has(a.entity_id) ? 0 : 1;
+      const bs = selSet.has(b.entity_id) ? 0 : 1;
+      if (as !== bs) return as - bs;
+      return a.name.localeCompare(b.name, "de");
+    });
+    const filtered = sorted.filter(
+      (i) => !q || i.name.toLowerCase().includes(q) || i.entity_id.toLowerCase().includes(q)
+    );
+
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.textContent = "Kein passendes Gerät oder Sensor gefunden.";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    filtered.slice(0, 80).forEach((item) => {
+      const checked = selSet.has(item.entity_id);
+      const row = document.createElement("label");
+      row.className = `pick-row ${checked ? "selected" : ""}`;
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checked;
+      cb.addEventListener("change", () => {
+        const next = new Set(d.entity_ids || []);
+        if (cb.checked) next.add(item.entity_id);
+        else next.delete(item.entity_id);
+        d.entity_ids = Array.from(next);
+        this._renderEditorEntities();
+      });
+
+      const txt = document.createElement("div");
+      txt.className = "pick-txt";
+      const n = document.createElement("div");
+      n.className = "pick-name";
+      n.textContent = item.name;
+      const sub = document.createElement("div");
+      sub.className = "pick-sub";
+      sub.textContent = item.entity_id;
+      txt.appendChild(n);
+      txt.appendChild(sub);
+
+      const st = document.createElement("span");
+      const low = String(item.state || "").toLowerCase();
+      st.className = `st-pill ${low === "unavailable" || low === "unknown" ? "alert" : ""}`;
+      st.textContent = item.state || "—";
+
+      row.appendChild(cb);
+      row.appendChild(txt);
+      row.appendChild(st);
+      wrap.appendChild(row);
+    });
+  }
+
+  _renderEditor() {
+    const d = this._draft;
+    if (!d) return;
+    this.shadowRoot.getElementById("dmd-r-name").value = d.name || "";
+    this.shadowRoot.getElementById("dmd-r-custom").value = (d.watch_states || []).join(", ");
+    this.shadowRoot.getElementById("dmd-r-for").value = String(d.for_seconds ?? 0);
+    this.shadowRoot.getElementById("dmd-r-push").checked = d.push_enabled !== false;
+    this.shadowRoot.getElementById("dmd-r-rec").checked = d.notify_recovery !== false;
+    this.shadowRoot.getElementById("dmd-r-logall").checked = d.log_all_changes !== false;
+    this.shadowRoot.getElementById("dmd-ent-search").value = this._entitySearch;
+
+    ["offline", "off", "on", "any", "custom"].forEach((p) => {
+      const btn = this.shadowRoot.getElementById(`dmd-p-${p}`);
+      if (btn) btn.classList.toggle("active", d.preset === p);
+    });
+    const customBox = this.shadowRoot.getElementById("dmd-custom-box");
+    if (customBox) customBox.style.display = d.preset === "custom" ? "block" : "none";
+
+    this._renderEditorEntities();
+  }
+
+  _renderBody() {
+    const loadingEl = this.shadowRoot.getElementById("dmd-loading");
+    const mainEl = this.shadowRoot.getElementById("dmd-main");
+    const edEl = this.shadowRoot.getElementById("dmd-editor");
+    const rulesPane = this.shadowRoot.getElementById("dmd-pane-rules");
+    const logPane = this.shadowRoot.getElementById("dmd-pane-log");
+    const tRules = this.shadowRoot.getElementById("dmd-mt-rules");
+    const tLog = this.shadowRoot.getElementById("dmd-mt-log");
+
+    if (loadingEl) loadingEl.style.display = this._loading ? "block" : "none";
+    if (!this._loading) {
+      const isEditing = this._editingIndex !== null && this._draft !== null;
+      if (mainEl) mainEl.style.display = isEditing ? "none" : "block";
+      if (edEl) edEl.style.display = isEditing ? "block" : "none";
+
+      if (isEditing) {
+        this._renderEditor();
+      } else {
+        if (tRules) tRules.classList.toggle("active", this._mainTab === "rules");
+        if (tLog) tLog.classList.toggle("active", this._mainTab === "log");
+        if (rulesPane) rulesPane.style.display = this._mainTab === "rules" ? "block" : "none";
+        if (logPane) logPane.style.display = this._mainTab === "log" ? "block" : "none";
+        this._renderPushBar();
+        this._renderRulesList();
+        this._renderProtocolTab();
+      }
+    }
+    this._updateFooter();
+  }
+
+  _updateFooter() {
+    const statusEl = this.shadowRoot.getElementById("dmd-status");
+    const saveBtn = this.shadowRoot.getElementById("dmd-save");
+    if (statusEl) {
+      if (this._error) {
+        statusEl.textContent = this._error;
+        statusEl.className = "dlg-status error";
+        statusEl.style.display = "block";
+      } else if (this._savedMsg) {
+        statusEl.textContent = this._savedMsg;
+        statusEl.className = "dlg-status ok";
+        statusEl.style.display = "block";
+      } else {
+        statusEl.style.display = "none";
+      }
+    }
+    if (saveBtn) {
+      saveBtn.disabled = this._loading || this._saving;
+      saveBtn.textContent = this._saving
+        ? "Speichert…"
+        : this._editingIndex !== null
+        ? "Übernehmen & Speichern"
+        : "Speichern";
+    }
+  }
+
+  _renderShell() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: none; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+        dialog#dmd-native { padding: 0; border: none; background: transparent; max-width: min(600px, calc(100vw - 24px)); width: 100%; max-height: 90vh; overflow: visible; color: var(--primary-text-color, #e1e1e1); }
+        dialog#dmd-native::backdrop { background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(3px); }
+        .modal { width: 100%; max-height: 90vh; background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color, #e1e1e1); border-radius: 18px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55); border: 1px solid var(--divider-color, rgba(255,255,255,0.12)); display: flex; flex-direction: column; overflow: hidden; }
+        .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 20px; border-bottom: 1px solid var(--divider-color); }
+        .modal-title { font-size: 16px; font-weight: 700; }
+        .close-btn { background: var(--secondary-background-color); border: none; color: var(--secondary-text-color); font-size: 15px; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .modal-body { padding: 14px 20px; overflow-y: auto; flex: 1; }
+        .dlg-loading { text-align: center; padding: 32px 8px; color: var(--secondary-text-color); font-size: 13px; }
+        .main-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+        .mt-btn { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--secondary-text-color); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .mt-btn.active { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .push-box { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); margin-bottom: 14px; }
+        .push-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+        .push-row { display: flex; gap: 6px; align-items: center; }
+        .push-row select { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; }
+        .sec-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .sec-title { font-size: 13px; font-weight: 700; }
+        .sec-cnt { font-size: 11px; color: var(--primary-color, #03a9f4); font-weight: 700; }
+        .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .preset-btn { border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); border-radius: 999px; padding: 5px 11px; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+        .preset-btn.primary-chip { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45); color: var(--primary-color, #03a9f4); }
+        .rules-list { display: flex; flex-direction: column; gap: 7px; }
+        .rule-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); }
+        .rule-card.disabled { opacity: 0.55; }
+        .rule-info { min-width: 0; flex: 1; }
+        .rule-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rule-meta { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rule-ctrls { display: flex; gap: 4px; flex-shrink: 0; }
+        .icon-btn { background: var(--card-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 8px; width: 28px; height: 28px; cursor: pointer; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+        .icon-btn.danger:hover { border-color: var(--error-color, #db4437); color: var(--error-color, #db4437); }
+        .empty-box { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 16px 8px; border-radius: 12px; background: var(--secondary-background-color); }
+
+        /* Log Tab */
+        .log-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+        .log-search { flex: 1; min-width: 140px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; }
+        .lf-btn { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--secondary-text-color); font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+        .lf-btn.active { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; }
+        .log-list { display: flex; flex-direction: column; gap: 5px; max-height: 360px; overflow-y: auto; }
+        .log-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--secondary-background-color); }
+        .log-row.alert { border-left: 3px solid var(--error-color, #db4437); }
+        .log-row.recovered { border-left: 3px solid var(--success-color, #4caf50); }
+        .log-ts { font-size: 10px; font-weight: 600; color: var(--secondary-text-color); min-width: 82px; flex-shrink: 0; }
+        .log-body { min-width: 0; flex: 1; }
+        .log-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .log-sub { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* Editor */
+        .ed-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+        .back-btn { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 10px; padding: 7px 11px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .name-input { flex: 1; min-width: 0; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 13px; font-weight: 600; }
+        .sel-strip { display: none; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; padding: 7px 9px; border-radius: 10px; background: var(--secondary-background-color); }
+        .sel-chip { border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.45); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); color: var(--primary-text-color); border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; }
+        .picker-box { border: 1px solid var(--divider-color); border-radius: 12px; padding: 9px; background: var(--secondary-background-color); margin-bottom: 12px; }
+        .search { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; margin-bottom: 7px; }
+        .pick-list { max-height: 165px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        .pick-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card-background-color); border: 1px solid transparent; cursor: pointer; }
+        .pick-row.selected { border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.55); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
+        .pick-txt { min-width: 0; flex: 1; }
+        .pick-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pick-sub { font-size: 10px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .st-pill { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); flex-shrink: 0; }
+        .st-pill.alert { color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.16); }
+        .preset-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .p-btn { padding: 6px 10px; border-radius: 9px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+        .p-btn.active { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; }
+        .inline-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 9px; background: var(--secondary-background-color); margin-bottom: 7px; font-size: 12px; }
+        .num-sm { width: 72px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-size: 12px; text-align: center; }
+
+        .dlg-status { display: none; margin: 0 20px 10px; padding: 8px 12px; border-radius: 10px; font-size: 12px; }
+        .dlg-status.ok { color: var(--success-color, #4caf50); background: rgba(76, 175, 80, 0.14); }
+        .dlg-status.error { color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.14); }
+        .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--divider-color); }
+        .foot-link { font-size: 12px; color: var(--primary-color, #03a9f4); text-decoration: none; }
+        .foot-btns { display: flex; gap: 8px; }
+        .btn { border: none; border-radius: 10px; padding: 8px 15px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .btn.secondary { background: var(--secondary-background-color); color: var(--primary-text-color); }
+        .btn.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .btn:disabled { opacity: 0.55; cursor: default; }
+      </style>
+      <dialog id="dmd-native">
+        <div class="modal" role="document">
+          <div class="modal-head">
+            <div class="modal-title">📡 Geräte Monitoring</div>
+            <button id="dmd-close" class="close-btn" type="button" aria-label="Schließen">✕</button>
+          </div>
+
+          <div class="modal-body">
+            <div id="dmd-loading" class="dlg-loading">Lade Geräte, Überwachungen & Protokoll…</div>
+
+            <div id="dmd-main" style="display:none;">
+              <div class="main-tabs">
+                <button id="dmd-mt-rules" class="mt-btn active" type="button">👁️ Überwachungen</button>
+                <button id="dmd-mt-log" class="mt-btn" type="button">📝 Protokoll</button>
+              </div>
+
+              <div id="dmd-pane-rules">
+                <div class="push-box">
+                  <div class="push-top">
+                    <label for="dmd-push-en" style="cursor:pointer;">📱 Push-Benachrichtigungen aktiv</label>
+                    <input id="dmd-push-en" type="checkbox" checked />
+                  </div>
+                  <div class="push-row">
+                    <select id="dmd-notify-sel"></select>
+                    <button id="dmd-test-push" class="btn secondary" type="button" style="padding:7px 11px;font-size:12px;">Test</button>
+                  </div>
+                </div>
+
+                <div class="sec-bar">
+                  <span class="sec-title">Überwachte Geräte & Regeln</span>
+                  <span id="dmd-rules-cnt" class="sec-cnt">0 Regeln</span>
+                </div>
+
+                <div class="presets">
+                  <button id="dmd-add-offline" class="preset-btn primary-chip" type="button">🔌 Offline / Verbindung weg</button>
+                  <button id="dmd-add-off" class="preset-btn" type="button">💡 Zustand AUS</button>
+                  <button id="dmd-add-on" class="preset-btn" type="button">⚡ Zustand AN</button>
+                  <button id="dmd-add-any" class="preset-btn" type="button">🔄 Jede Änderung</button>
+                </div>
+
+                <div id="dmd-rules-list" class="rules-list"></div>
+              </div>
+
+              <div id="dmd-pane-log" style="display:none;">
+                <div class="log-bar">
+                  <input id="dmd-log-search" class="log-search" type="search" placeholder="Protokoll durchsuchen…" />
+                  <button id="dmd-lf-all" class="lf-btn active" type="button">Alle</button>
+                  <button id="dmd-lf-alert" class="lf-btn" type="button">Nur Alarme</button>
+                  <button id="dmd-clear-log" class="lf-btn" type="button" title="Protokoll leeren">🗑️</button>
+                </div>
+                <div class="sec-bar" style="margin-bottom:6px;">
+                  <span class="sec-title">Zustands-Protokoll</span>
+                  <span id="dmd-log-cnt" class="sec-cnt">0 Einträge</span>
+                </div>
+                <div id="dmd-log-list" class="log-list"></div>
+              </div>
+            </div>
+
+            <div id="dmd-editor" style="display:none;">
+              <div class="ed-top">
+                <button id="dmd-ed-back" class="back-btn" type="button">← Zurück</button>
+                <input id="dmd-r-name" class="name-input" type="text" placeholder="Name (z. B. Küche Licht Offline)" />
+              </div>
+
+              <div id="dmd-sel-strip" class="sel-strip"></div>
+
+              <div class="picker-box">
+                <input id="dmd-ent-search" class="search" type="search" placeholder="Gerät, Lampe oder Sensor suchen…" />
+                <div id="dmd-ent-list" class="pick-list"></div>
+              </div>
+
+              <div class="sec-bar" style="margin-bottom:6px;">
+                <span class="sec-title">Wann auslösen / melden?</span>
+              </div>
+              <div class="preset-grid">
+                <button id="dmd-p-offline" class="p-btn active" type="button">🔌 Offline / Nicht verfügbar</button>
+                <button id="dmd-p-off" class="p-btn" type="button">💡 Aus (off)</button>
+                <button id="dmd-p-on" class="p-btn" type="button">⚡ An (on)</button>
+                <button id="dmd-p-any" class="p-btn" type="button">🔄 Jede Änderung</button>
+                <button id="dmd-p-custom" class="p-btn" type="button">✏️ Eigener Zustand</button>
+              </div>
+
+              <div id="dmd-custom-box" style="display:none;margin-bottom:10px;">
+                <input id="dmd-r-custom" class="search" type="text" placeholder="Ziel-Zustände kommagetrennt (z. B. unavailable, not_home, problem)" style="margin-bottom:0;" />
+              </div>
+
+              <div class="inline-row">
+                <label for="dmd-r-for">Erst melden nach (Sekunden, 0 = sofort)</label>
+                <input id="dmd-r-for" class="num-sm" type="number" min="0" max="3600" value="30" />
+              </div>
+              <div class="inline-row">
+                <label for="dmd-r-push" style="cursor:pointer;">📱 Push-Nachricht ans Handy senden</label>
+                <input id="dmd-r-push" type="checkbox" checked />
+              </div>
+              <div class="inline-row">
+                <label for="dmd-r-rec" style="cursor:pointer;">✅ Auch Entwarnung senden, wenn wieder normal</label>
+                <input id="dmd-r-rec" type="checkbox" checked />
+              </div>
+              <div class="inline-row" style="margin-bottom:0;">
+                <label for="dmd-r-logall" style="cursor:pointer;">📝 Alle Zustandsänderungen ins Protokoll schreiben</label>
+                <input id="dmd-r-logall" type="checkbox" checked />
+              </div>
+            </div>
+          </div>
+
+          <div id="dmd-status" class="dlg-status"></div>
+
+          <div class="modal-foot">
+            <a id="dmd-ext-link" class="foot-link" href="/config/integrations/integration/wohnsinnig_vernetzt">Alle Optionen ↗</a>
+            <div class="foot-btns">
+              <button id="dmd-cancel" class="btn secondary" type="button">Abbrechen</button>
+              <button id="dmd-save" class="btn primary" type="button">Speichern</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    `;
+
+    const nativeDlg = this.shadowRoot.getElementById("dmd-native");
+    nativeDlg.addEventListener("click", (ev) => {
+      if (ev.target === nativeDlg) this.close();
+    });
+    nativeDlg.addEventListener("close", () => {
+      this.style.display = "none";
+    });
+    this.shadowRoot.getElementById("dmd-close").addEventListener("click", () => this.close());
+    this.shadowRoot.getElementById("dmd-cancel").addEventListener("click", () => this.close());
+    this.shadowRoot.getElementById("dmd-ext-link").addEventListener("click", () => this.close());
+    this.shadowRoot.getElementById("dmd-save").addEventListener("click", () => this._saveConfig());
+
+    this.shadowRoot.getElementById("dmd-mt-rules").addEventListener("click", () => {
+      this._mainTab = "rules";
+      this._renderBody();
+    });
+    this.shadowRoot.getElementById("dmd-mt-log").addEventListener("click", () => {
+      this._mainTab = "log";
+      this._renderBody();
+    });
+
+    this.shadowRoot.getElementById("dmd-push-en").addEventListener("change", (ev) => {
+      this._pushEnabled = Boolean(ev.target.checked);
+    });
+    this.shadowRoot.getElementById("dmd-notify-sel").addEventListener("change", (ev) => {
+      const val = ev.target.value;
+      this._notifyServices = val && val !== "__none__" ? [val] : [];
+    });
+    this.shadowRoot.getElementById("dmd-test-push").addEventListener("click", () => this._runAction("test_push"));
+
+    this.shadowRoot.getElementById("dmd-add-offline").addEventListener("click", () => this._startNewRule("offline"));
+    this.shadowRoot.getElementById("dmd-add-off").addEventListener("click", () => this._startNewRule("off"));
+    this.shadowRoot.getElementById("dmd-add-on").addEventListener("click", () => this._startNewRule("on"));
+    this.shadowRoot.getElementById("dmd-add-any").addEventListener("click", () => this._startNewRule("any"));
+
+    this.shadowRoot.getElementById("dmd-log-search").addEventListener("input", (ev) => {
+      this._logSearch = ev.target.value || "";
+      this._renderProtocolTab();
+    });
+    this.shadowRoot.getElementById("dmd-lf-all").addEventListener("click", () => {
+      this._logFilter = "all";
+      this._renderProtocolTab();
+    });
+    this.shadowRoot.getElementById("dmd-lf-alert").addEventListener("click", () => {
+      this._logFilter = "alert";
+      this._renderProtocolTab();
+    });
+    this.shadowRoot.getElementById("dmd-clear-log").addEventListener("click", () => this._runAction("clear_log"));
+
+    this.shadowRoot.getElementById("dmd-ed-back").addEventListener("click", () => {
+      if (this._draft && this._editingIndex !== null) {
+        this._commitDraft();
+      } else {
+        this._editingIndex = null;
+        this._draft = null;
+        this._renderBody();
+      }
+    });
+    this.shadowRoot.getElementById("dmd-r-name").addEventListener("input", (ev) => {
+      if (this._draft) this._draft.name = ev.target.value;
+    });
+    this.shadowRoot.getElementById("dmd-ent-search").addEventListener("input", (ev) => {
+      this._entitySearch = ev.target.value || "";
+      this._renderEditorEntities();
+    });
+    ["offline", "off", "on", "any", "custom"].forEach((p) => {
+      this.shadowRoot.getElementById(`dmd-p-${p}`).addEventListener("click", () => {
+        if (!this._draft) return;
+        this._draft.preset = p;
+        if (p === "offline") this._draft.watch_states = ["unavailable", "unknown"];
+        else if (p === "off") this._draft.watch_states = ["off"];
+        else if (p === "on") this._draft.watch_states = ["on"];
+        else if (p === "any") this._draft.watch_states = ["*"];
+        this._renderEditor();
+      });
+    });
+    this.shadowRoot.getElementById("dmd-r-custom").addEventListener("input", (ev) => {
+      if (this._draft) {
+        this._draft.watch_states = (ev.target.value || "")
+          .split(/[,;\n]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    });
+    this.shadowRoot.getElementById("dmd-r-for").addEventListener("change", (ev) => {
+      if (this._draft) {
+        this._draft.for_seconds = Math.max(0, Math.min(3600, parseInt(ev.target.value, 10) || 0));
+      }
+    });
+    this.shadowRoot.getElementById("dmd-r-push").addEventListener("change", (ev) => {
+      if (this._draft) this._draft.push_enabled = Boolean(ev.target.checked);
+    });
+    this.shadowRoot.getElementById("dmd-r-rec").addEventListener("change", (ev) => {
+      if (this._draft) this._draft.notify_recovery = Boolean(ev.target.checked);
+    });
+    this.shadowRoot.getElementById("dmd-r-logall").addEventListener("change", (ev) => {
+      if (this._draft) this._draft.log_all_changes = Boolean(ev.target.checked);
+    });
+  }
+}
+
+if (!customElements.get("wohnsinnig-vernetzt-monitoring-config-dialog")) {
+  customElements.define(
+    "wohnsinnig-vernetzt-monitoring-config-dialog",
+    WohnsinnigVernetztMonitoringConfigDialog
+  );
+}
+
+window.__wvLastMonOpenTs = 0;
+window.__wvOpenMonitoringConfigDialog = function (hass) {
+  const now = Date.now();
+  if (now - (window.__wvLastMonOpenTs || 0) < 1200) return;
+  const activeHass = hass || document.querySelector("home-assistant")?.hass;
+  if (!activeHass) return;
+  window.__wvLastMonOpenTs = now;
+  let dlg = document.getElementById("wv-monitoring-config-dialog");
+  if (!dlg) {
+    dlg = document.createElement("wohnsinnig-vernetzt-monitoring-config-dialog");
+    dlg.id = "wv-monitoring-config-dialog";
+    document.body.appendChild(dlg);
+  }
+  dlg.open(activeHass);
+};
+
+// Doppelte Event- & State-Bridge für alle 5 Konfigurations-Dialoge (inkl. Geräte Monitoring)
+if (!window.__wvConfigBridgeV6Initialized) {
+  window.__wvConfigBridgeV6Initialized = true;
   let subscribedConn = null;
   const seenReqBySection = {};
   const seenStateTsBySection = {};
@@ -6398,6 +7547,8 @@ if (!window.__wvConfigBridgeV5Initialized) {
       window.__wvOpenPvConfigDialog(hass);
     } else if (section === "presence_sensors") {
       window.__wvOpenPresenceSensorsConfigDialog(hass);
+    } else if (section === "device_monitoring") {
+      window.__wvOpenMonitoringConfigDialog(hass);
     }
   };
 

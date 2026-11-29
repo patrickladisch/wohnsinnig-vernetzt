@@ -1,7 +1,7 @@
 """Konstanten für Wohnsinnig vernetzt."""
 
 DOMAIN = "wohnsinnig_vernetzt"
-VERSION = "2.12.1"
+VERSION = "2.13.0"
 
 DEFAULT_RSS_URL = "https://anchor.fm/s/111a8abd0/podcast/rss"
 DEFAULT_BLUEPRINTS_URL = "https://www.wohnsinnigvernetzt.de/"
@@ -97,6 +97,7 @@ DEVICE_SECTION_CHECKS = "checks"
 DEVICE_SECTION_WAKEUP = "wakeup"
 DEVICE_SECTION_PV = "pv"
 DEVICE_SECTION_PRESENCE_SENSORS = "presence_sensors"
+DEVICE_SECTION_MONITORING = "device_monitoring"
 
 DEVICE_NAME = "Wohnsinnig vernetzt – Audio & Podcast"
 DEVICE_MODEL = "Podcast: Wohnsinnig vernetzt"
@@ -231,3 +232,34 @@ CONF_WAKEUP_POST_KELVIN = "wakeup_post_kelvin"
 CONF_WAKEUP_POST_COLOR_HEX = "wakeup_post_color_hex"
 
 EVENT_WAKEUP_POST_APPLIED = f"{DOMAIN}_wakeup_post_applied"
+
+# Geräte Monitoring (Zustands- & Offline-Überwachung mit Protokoll & Push)
+MONITORING_PRESET_OFFLINE = "offline"
+MONITORING_PRESET_OFF = "off"
+MONITORING_PRESET_ON = "on"
+MONITORING_PRESET_ANY = "any"
+MONITORING_PRESET_CUSTOM = "custom"
+MONITORING_PRESET_LABELS = {
+    MONITORING_PRESET_OFFLINE: "Offline / Nicht verfügbar (unavailable, unknown)",
+    MONITORING_PRESET_OFF: "Ausgeschaltet (off)",
+    MONITORING_PRESET_ON: "Eingeschaltet (on)",
+    MONITORING_PRESET_ANY: "Jede Zustandsänderung (*)",
+    MONITORING_PRESET_CUSTOM: "Eigene Ziel-Zustände (kommagetrennt)",
+}
+
+MONITORING_LOG_STORAGE_KEY = f"{DOMAIN}_monitoring_log"
+MONITORING_LOG_STORAGE_VERSION = 1
+MONITORING_LOG_MAX_ENTRIES = 200
+
+DEFAULT_MONITORING_PUSH_ENABLED = True
+DEFAULT_MONITORING_FOR_SECONDS = 0
+
+CONF_MONITORING_RULES = "monitoring_rules"
+CONF_MONITORING_PUSH_ENABLED = "monitoring_push_enabled"
+CONF_MONITORING_NOTIFY_SERVICES = "monitoring_notify_services"
+
+EVENT_MONITORING_ALERT = f"{DOMAIN}_monitoring_alert"
+EVENT_MONITORING_RECOVERED = f"{DOMAIN}_monitoring_recovered"
+
+SERVICE_CLEAR_MONITORING_LOG = "clear_monitoring_log"
+SERVICE_TEST_MONITORING_PUSH = "test_monitoring_push"

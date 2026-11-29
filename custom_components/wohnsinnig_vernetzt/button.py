@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_PRESENCE,
     DEVICE_SECTION_PRESENCE_SENSORS,
     DEVICE_SECTION_PV,
@@ -44,6 +45,10 @@ async def async_setup_entry(
             # Kombinierte Anwesenheitssensoren
             WohnsinnigVernetztOpenPresenceSensorsConfigButton(coordinator, entry.entry_id),
             WohnsinnigVernetztEvaluatePresenceSensorsButton(coordinator, entry.entry_id),
+            # Geräte Monitoring
+            WohnsinnigVernetztOpenMonitoringConfigButton(coordinator, entry.entry_id),
+            WohnsinnigVernetztTestMonitoringPushButton(coordinator, entry.entry_id),
+            WohnsinnigVernetztClearMonitoringLogButton(coordinator, entry.entry_id),
             # Blueprints
             WohnsinnigVernetztImportBlueprintButton(coordinator, entry.entry_id),
             WohnsinnigVernetztImportAllBlueprintsButton(coordinator, entry.entry_id),
@@ -416,3 +421,73 @@ class WohnsinnigVernetztEvaluatePresenceSensorsButton(
 
     async def async_press(self) -> None:
         await self.coordinator.presence_sensors_manager.async_evaluate()
+
+
+class WohnsinnigVernetztOpenMonitoringConfigButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Öffnet direkt die moderne Übersicht & Konfiguration für das Geräte Monitoring."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Konfiguration öffnen"
+    _attr_icon = "mdi:tune-variant"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "device_monitoring_open_config")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "wv_open_config": "device_monitoring",
+            "open_request_id": self.coordinator.monitoring_config_request_id,
+            "open_request_user": self.coordinator.monitoring_config_request_user,
+        }
+
+    async def async_press(self) -> None:
+        user_id = self._context.user_id if self._context else None
+        self.coordinator.monitoring_config_request_id += 1
+        self.coordinator.monitoring_config_request_user = user_id
+        self.async_write_ha_state()
+        self.hass.bus.async_fire(
+            EVENT_OPEN_CONFIG,
+            {
+                "section": "device_monitoring",
+                "entry_id": self._entry_id,
+                "request_id": self.coordinator.monitoring_config_request_id,
+                "user_id": user_id,
+            },
+        )
+
+
+class WohnsinnigVernetztTestMonitoringPushButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Sendet sofort einen Test-Push an das gewählte Monitoring-Push-Zielgerät."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Test-Monitoring-Push senden"
+    _attr_icon = "mdi:bell-check"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "test_monitoring_push")
+
+    async def async_press(self) -> None:
+        await self.coordinator.monitoring_manager.async_send_test_push()
+
+
+class WohnsinnigVernetztClearMonitoringLogButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Leert das Protokoll des Geräte Monitorings."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Protokoll leeren"
+    _attr_icon = "mdi:delete-sweep-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "clear_monitoring_log")
+
+    async def async_press(self) -> None:
+        await self.coordinator.monitoring_manager.async_clear_log()

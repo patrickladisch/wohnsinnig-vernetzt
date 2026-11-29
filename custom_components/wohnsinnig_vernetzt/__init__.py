@@ -32,6 +32,9 @@ from .const import (
     CONF_BLUEPRINTS_URL,
     CONF_DEFAULT_TARGET,
     CONF_LOGO_URL,
+    CONF_MONITORING_NOTIFY_SERVICES,
+    CONF_MONITORING_PUSH_ENABLED,
+    CONF_MONITORING_RULES,
     CONF_NOTIFY_SERVICE,
     CONF_NOTIFY_SERVICES,
     CONF_PRESENCE_AUTO_PAUSE_MOTION,
@@ -68,6 +71,7 @@ from .const import (
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_BLUEPRINTS_URL,
     DEFAULT_LOGO_URL,
+    DEFAULT_MONITORING_PUSH_ENABLED,
     DEFAULT_NOTIFY_SERVICES,
     DEFAULT_PRESENCE_AUTO_PAUSE_MOTION,
     DEFAULT_PRESENCE_JITTER_MINUTES,
@@ -103,7 +107,9 @@ from .const import (
     SERVICE_RUN_BATTERY_CHECK,
     SERVICE_RUN_SILENT_SENSORS_CHECK,
     SERVICE_START_WAKEUP,
+    SERVICE_CLEAR_MONITORING_LOG,
     SERVICE_EVALUATE_PRESENCE_SENSORS,
+    SERVICE_TEST_MONITORING_PUSH,
     SERVICE_EVALUATE_PV,
     SERVICE_RESET_PV_DAILY,
     SERVICE_STOP_WAKEUP,
@@ -137,6 +143,11 @@ from .presence_sensors import (
     get_presence_sensor_candidates,
     normalize_presence_sensor_defs,
 )
+from .device_monitoring import (
+    get_monitorable_entities,
+    normalize_monitoring_rules,
+)
+from .notify_helpers import get_notify_choices
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -246,6 +257,7 @@ class WohnsinnigVernetztEpisodesView(HomeAssistantView):
                 "wakeup": coordinator.wakeup_manager.get_status_snapshot(),
                 "pv": coordinator.pv_manager.get_status_snapshot(),
                 "presence_sensors": coordinator.presence_sensors_manager.get_overview_snapshot(),
+                "device_monitoring": coordinator.monitoring_manager.get_status_snapshot(),
                 "spotify_show_id": coordinator.spotify_show_id,
                 "spotify_show_url": coordinator.spotify_show_url,
                 "target_entity": coordinator.target_entity,
@@ -798,6 +810,95 @@ class WohnsinnigVernetztPresenceSensorsConfigView(HomeAssistantView):
         return self.json({"status": "ok", "sensors_count": len(sensors)})
 
 
+class WohnsinnigVernetztMonitoringConfigView(HomeAssistantView):
+    """Liefert und speichert Geräte-Monitoring-Regeln, Push-Ziele und das Live-Protokoll."""
+
+    url = f"/api/{DOMAIN}/device_monitoring_config"
+    name = f"api:{DOMAIN}:device_monitoring_config"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        try:
+            hass: HomeAssistant = request.app["hass"]
+            coordinator = _get_coordinator(hass)
+            if coordinator is None:
+                return self.json({"error": "Integration nicht geladen."}, status_code=503)
+
+            mm = coordinator.monitoring_manager
+            active_notify = coordinator.get_effective_monitoring_notify_services()
+            notify_choices = [
+                {"value": svc_id, "label": label}
+                for svc_id, label in get_notify_choices(hass, active_notify, compact=False)
+            ]
+            return self.json(
+                {
+                    "enabled": mm.enabled,
+                    "push_enabled": mm.push_enabled,
+                    "notify_services": active_notify,
+                    "available_notify_services": notify_choices,
+                    "rules": list(mm.rules),
+                    "protocol": list(mm.protocol),
+                    "snapshot": mm.get_status_snapshot(),
+                    "available_entities": get_monitorable_entities(hass),
+                }
+            )
+        except Exception as err:
+            _LOGGER.exception("Fehler in device_monitoring_config GET")
+            return self.json({"error": f"Serverfehler: {err}"}, status_code=500)
+
+    async def post(self, request: web.Request) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        entries = hass.config_entries.async_entries(DOMAIN)
+        if not entries:
+            return self.json({"error": "Kein Config Entry gefunden."}, status_code=404)
+        entry = entries[0]
+
+        try:
+            payload = await request.json()
+        except ValueError:
+            return self.json({"error": "Ungültiges JSON."}, status_code=400)
+
+        rules = normalize_monitoring_rules(payload.get("rules") or [])
+        push_enabled = bool(payload.get("push_enabled", True))
+        notify_services = normalize_notify_services(payload.get("notify_services"))
+
+        merged = {**entry.data, **entry.options}
+        merged[CONF_MONITORING_RULES] = rules
+        merged[CONF_MONITORING_PUSH_ENABLED] = push_enabled
+        merged[CONF_MONITORING_NOTIFY_SERVICES] = notify_services
+
+        hass.config_entries.async_update_entry(entry, options=merged)
+        return self.json({"status": "ok", "rules_count": len(rules)})
+
+
+class WohnsinnigVernetztMonitoringLogView(HomeAssistantView):
+    """Leert das Protokoll oder sendet einen Test-Push direkt aus dem Monitoring-Dialog."""
+
+    url = f"/api/{DOMAIN}/device_monitoring_action"
+    name = f"api:{DOMAIN}:device_monitoring_action"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        coordinator = _get_coordinator(hass)
+        if coordinator is None:
+            return self.json({"error": "Integration nicht geladen."}, status_code=503)
+
+        try:
+            payload = await request.json()
+        except ValueError:
+            return self.json({"error": "Ungültiges JSON."}, status_code=400)
+
+        action = str(payload.get("action") or "").strip().lower()
+        if action == "clear_log":
+            await coordinator.monitoring_manager.async_clear_log()
+            return self.json({"status": "ok"})
+        if action == "test_push":
+            await coordinator.monitoring_manager.async_send_test_push()
+            return self.json({"status": "ok"})
+        return self.json({"error": "Unbekannte Aktion."}, status_code=400)
+
+
 LEGACY_ENTITY_UNIQUE_ID_SUFFIXES = (
     "_send_feedback",
     "_feedback_message",
@@ -875,6 +976,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         WohnsinnigVernetztPvConfigView,
         WohnsinnigVernetztPvTriggerView,
         WohnsinnigVernetztPresenceSensorsConfigView,
+        WohnsinnigVernetztMonitoringConfigView,
+        WohnsinnigVernetztMonitoringLogView,
     ):
         if view_cls.name not in registered_views:
             hass.http.register_view(view_cls())
@@ -971,6 +1074,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ),
         pv_rules=config.get(CONF_PV_RULES),
         presence_sensors=config.get(CONF_PRESENCE_SENSORS),
+        monitoring_rules=config.get(CONF_MONITORING_RULES),
+        monitoring_push_enabled=bool(
+            config.get(CONF_MONITORING_PUSH_ENABLED, DEFAULT_MONITORING_PUSH_ENABLED)
+        ),
+        monitoring_notify_services=config.get(CONF_MONITORING_NOTIFY_SERVICES),
         default_target=config.get(CONF_DEFAULT_TARGET, BROWSER_TARGET),
     )
 
@@ -1000,12 +1108,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_init_wakeup_light()
         await coordinator.async_init_pv_surplus()
         await coordinator.async_init_presence_sensors()
+        await coordinator.async_init_device_monitoring()
     else:
         async def _run_after_ha_started(_event: Event) -> None:
             await coordinator.async_init_presence_simulation()
             await coordinator.async_init_wakeup_light()
             await coordinator.async_init_pv_surplus()
             await coordinator.async_init_presence_sensors()
+            await coordinator.async_init_device_monitoring()
             await coordinator.async_run_battery_check(notify=False)
             await coordinator.async_run_silent_sensors_check(notify=False)
 
@@ -1227,6 +1337,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _handle_evaluate_presence_sensors,
         )
 
+    if not hass.services.has_service(DOMAIN, SERVICE_CLEAR_MONITORING_LOG):
+        async def _handle_clear_monitoring_log(call: ServiceCall) -> None:
+            coord = _get_coordinator(hass)
+            if coord is None:
+                raise HomeAssistantError("Wohnsinnig vernetzt ist nicht aktiv.")
+            await coord.monitoring_manager.async_clear_log()
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_CLEAR_MONITORING_LOG,
+            _handle_clear_monitoring_log,
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_TEST_MONITORING_PUSH):
+        async def _handle_test_monitoring_push(call: ServiceCall) -> None:
+            coord = _get_coordinator(hass)
+            if coord is None:
+                raise HomeAssistantError("Wohnsinnig vernetzt ist nicht aktiv.")
+            await coord.monitoring_manager.async_send_test_push()
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_TEST_MONITORING_PUSH,
+            _handle_test_monitoring_push,
+        )
+
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -1246,6 +1382,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_shutdown_wakeup_light()
         await coordinator.async_shutdown_pv_surplus()
         await coordinator.async_shutdown_presence_sensors()
+        await coordinator.async_shutdown_device_monitoring()
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
@@ -1264,6 +1401,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             SERVICE_EVALUATE_PV,
             SERVICE_RESET_PV_DAILY,
             SERVICE_EVALUATE_PRESENCE_SENSORS,
+            SERVICE_CLEAR_MONITORING_LOG,
+            SERVICE_TEST_MONITORING_PUSH,
         ):
             if hass.services.has_service(DOMAIN, svc):
                 hass.services.async_remove(DOMAIN, svc)

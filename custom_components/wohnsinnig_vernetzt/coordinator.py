@@ -58,6 +58,7 @@ from .const import (
     DEFAULT_WAKEUP_SUNRISE_COLOR,
     DEFAULT_PV_BATTERY_ENTITY,
     DEFAULT_PV_INVERT_SURPLUS,
+    DEFAULT_MONITORING_PUSH_ENABLED,
     DEFAULT_PV_SURPLUS_ENTITY,
     DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
     DEFAULT_WAKEUP_POST_COLOR_HEX,
@@ -106,6 +107,10 @@ from .pv_surplus import (
 from .presence_sensors import (
     PresenceSensorsManager,
     normalize_presence_sensor_defs,
+)
+from .device_monitoring import (
+    DeviceMonitoringManager,
+    normalize_monitoring_rules,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -335,6 +340,9 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         pv_invert_surplus: bool = DEFAULT_PV_INVERT_SURPLUS,
         pv_rules: list[dict] | None = None,
         presence_sensors: list[dict] | None = None,
+        monitoring_rules: list[dict] | None = None,
+        monitoring_push_enabled: bool = DEFAULT_MONITORING_PUSH_ENABLED,
+        monitoring_notify_services: list[str] | None = None,
         default_target: str = BROWSER_TARGET,
     ) -> None:
         super().__init__(
@@ -386,6 +394,17 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             if self._config_battery_notify_services is not None
             else None
         )
+        self._config_monitoring_notify_services: list[str] | None = (
+            normalize_notify_services(monitoring_notify_services)
+            if monitoring_notify_services is not None
+            else None
+        )
+        self.monitoring_notify_services: list[str] | None = (
+            list(self._config_monitoring_notify_services)
+            if self._config_monitoring_notify_services is not None
+            else None
+        )
+        self._config_monitoring_push_enabled: bool = bool(monitoring_push_enabled)
 
         self._store: Store[dict] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._seen_guids: set[str] | None = None
@@ -436,6 +455,8 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         self.pv_config_request_user: str | None = None
         self.presence_sensors_config_request_id: int = 0
         self.presence_sensors_config_request_user: str | None = None
+        self.monitoring_config_request_id: int = 0
+        self.monitoring_config_request_user: str | None = None
         self._persisted_presence_enabled: bool = False
         self._persisted_paused_automations: list[str] = []
         self.presence_manager = PresenceSimulationManager(
@@ -506,6 +527,16 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             on_update=self.async_update_listeners,
             on_persist=self._async_save_state,
             sensor_defs=normalize_presence_sensor_defs(presence_sensors or []),
+        )
+
+        self._persisted_monitoring_enabled: bool = True
+        self.monitoring_manager = DeviceMonitoringManager(
+            hass=hass,
+            on_update=self.async_update_listeners,
+            on_persist=self._async_save_state,
+            get_notify_services=self._resolve_active_monitoring_notify_services,
+            rules=normalize_monitoring_rules(monitoring_rules or []),
+            push_enabled=self._config_monitoring_push_enabled,
         )
         self._state_loaded: bool = False
 
@@ -679,6 +710,26 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 self._persisted_ps_motion_ts = dict(stored["presence_sensors_motion_ts"])
             if isinstance(stored.get("presence_sensors_states"), dict):
                 self._persisted_ps_states = dict(stored["presence_sensors_states"])
+            if isinstance(stored.get("monitoring_enabled"), bool):
+                self._persisted_monitoring_enabled = stored["monitoring_enabled"]
+            if (
+                isinstance(stored.get("monitoring_push_enabled"), bool)
+                and stored.get("last_config_monitoring_push_enabled")
+                == self._config_monitoring_push_enabled
+            ):
+                self.monitoring_manager.push_enabled = stored["monitoring_push_enabled"]
+            if (
+                "monitoring_notify_services" in stored
+                and stored.get("last_config_monitoring_notify_services")
+                == self._config_monitoring_notify_services
+            ):
+                raw_mon_notify = stored.get("monitoring_notify_services")
+                if raw_mon_notify is None:
+                    self.monitoring_notify_services = None
+                elif isinstance(raw_mon_notify, list):
+                    self.monitoring_notify_services = [
+                        str(s) for s in raw_mon_notify if s
+                    ]
 
         self._state_loaded = True
 
@@ -761,6 +812,19 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 "presence_sensors_states": self.presence_sensors_manager.get_persisted_state_payload()[
                     "states"
                 ],
+                "monitoring_enabled": self.monitoring_manager.enabled,
+                "monitoring_push_enabled": self.monitoring_manager.push_enabled,
+                "last_config_monitoring_push_enabled": self._config_monitoring_push_enabled,
+                "monitoring_notify_services": (
+                    list(self.monitoring_notify_services)
+                    if self.monitoring_notify_services is not None
+                    else None
+                ),
+                "last_config_monitoring_notify_services": (
+                    list(self._config_monitoring_notify_services)
+                    if self._config_monitoring_notify_services is not None
+                    else None
+                ),
             }
         )
 
@@ -829,6 +893,19 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
     async def async_shutdown_presence_sensors(self) -> None:
         """Beendet alle Listener & Timer der Anwesenheitssensoren sauber."""
         await self.presence_sensors_manager.async_shutdown()
+
+    async def async_init_device_monitoring(self) -> None:
+        """Initialisiert das Geräte Monitoring inkl. Protokoll & Echtzeit-Listener."""
+        await self._async_load_state()
+        await self.monitoring_manager.async_initialize(
+            was_enabled=self._persisted_monitoring_enabled
+        )
+        await self._async_save_state()
+        self.async_update_listeners()
+
+    async def async_shutdown_device_monitoring(self) -> None:
+        """Beendet alle Listener & Timer des Geräte Monitorings sauber."""
+        await self.monitoring_manager.async_shutdown()
 
     def get_battery_reset_threshold(self) -> int:
         """Ab diesem Prozentwert gilt eine Batterie als gewechselt (Anti-Spam-Hysterese)."""
@@ -983,6 +1060,21 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             self.battery_notify_services = []
         else:
             self.battery_notify_services = [service_id]
+        await self._async_save_state()
+        self.async_update_listeners()
+
+    def get_effective_monitoring_notify_services(self) -> list[str]:
+        """Liefert die aktiven Push-Ziele für das Geräte Monitoring (Fallback: globales Push-Gerät)."""
+        if self.monitoring_notify_services is not None:
+            return list(self.monitoring_notify_services)
+        return list(self.notify_services)
+
+    async def async_set_monitoring_notify_target(self, service_id: str) -> None:
+        """Speichert das ausgewählte Push-Gerät gezielt für das Geräte Monitoring persistent."""
+        if not service_id or service_id == NOTIFY_NONE:
+            self.monitoring_notify_services = []
+        else:
+            self.monitoring_notify_services = [service_id]
         await self._async_save_state()
         self.async_update_listeners()
 
@@ -1947,6 +2039,9 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
 
     def _resolve_active_battery_notify_services(self) -> list[str]:
         return self._resolve_notify_list(self.get_effective_battery_notify_services())
+
+    def _resolve_active_monitoring_notify_services(self) -> list[str]:
+        return self._resolve_notify_list(self.get_effective_monitoring_notify_services())
 
     async def async_send_notification(
         self,

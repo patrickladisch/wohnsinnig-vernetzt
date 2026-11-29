@@ -17,6 +17,7 @@ from .const import (
     BROWSER_TARGET_LABEL,
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_WAKEUP,
     DOMAIN,
     WAKEUP_ALARM_MANUAL,
@@ -96,6 +97,7 @@ async def async_setup_entry(
             WohnsinnigVernetztWakeUpModeSelect(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpDaysSelect(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpPostModeSelect(coordinator, entry.entry_id),
+            WohnsinnigVernetztMonitoringNotifyDeviceSelect(coordinator, entry.entry_id),
         ]
     )
 
@@ -871,3 +873,65 @@ class WohnsinnigVernetztWakeUpPostModeSelect(WohnsinnigVernetztEntity, SelectEnt
             if label == option:
                 await self.coordinator.wakeup_manager.async_set_post_mode(mode_key)
                 return
+
+
+class WohnsinnigVernetztMonitoringNotifyDeviceSelect(WohnsinnigVernetztEntity, SelectEntity):
+    """Wählt direkt im Geräte-Monitoring-Gerät das Zielgerät (Handy) für Push-Alarme aus."""
+
+    _device_section = DEVICE_SECTION_MONITORING
+    _attr_name = "Monitoring-Push Gerät"
+    _attr_icon = "mdi:cellphone-message"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "monitoring_notify_device_select")
+
+    def _option_map(self) -> dict[str, str]:
+        active = self.coordinator.get_effective_monitoring_notify_services()
+        choices = get_notify_choices(self.hass, active, compact=True)
+        mapping: dict[str, str] = {}
+        for svc_id, label in choices:
+            mapping[label] = svc_id
+        if len(active) > 1:
+            multi_label = f"📱 Mehrere ({len(active)} Ziele)"
+            mapping[multi_label] = "__multi__"
+        return mapping
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._option_map().keys())
+
+    @property
+    def current_option(self) -> str | None:
+        mapping = self._option_map()
+        active = self.coordinator.get_effective_monitoring_notify_services()
+        if not active:
+            for label, svc_id in mapping.items():
+                if svc_id == NOTIFY_NONE:
+                    return label
+            return next(iter(mapping.keys()), None)
+        if len(active) > 1:
+            for label, svc_id in mapping.items():
+                if svc_id == "__multi__":
+                    return label
+        target = active[0]
+        for label, svc_id in mapping.items():
+            if svc_id == target:
+                return label
+        return next(iter(mapping.keys()), None)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "active_monitoring_notify_services": self.coordinator.get_effective_monitoring_notify_services(),
+            "uses_custom_target": self.coordinator.monitoring_notify_services is not None,
+        }
+
+    async def async_select_option(self, option: str) -> None:
+        mapping = self._option_map()
+        svc_id = mapping.get(option)
+        if not svc_id or svc_id == "__multi__":
+            return
+        await self.coordinator.async_set_monitoring_notify_target(svc_id)

@@ -25,6 +25,7 @@
         "title": "Wohnsinnig vernetzt konfigurieren",
         "description": "Wähle den Bereich, den du anpassen möchtest.",
         "menu_options": {
+          "device_monitoring": "📡 Geräte Monitoring (Offline-Check, Protokoll & Push)",
           "presence_sensors": "👤 Anwesenheitssensoren (Personen & Alarmanlage)",
           "pv": "☀️ PV-Überschuss (Sensoren & Aktionen)",
           "wakeup": "🌅 Wake-Up Light (Lampen, Handy-Wecker, Dauer & Automationen)",
@@ -160,6 +161,41 @@
         "description": "Wähle die Sensoren aus, die entfernt werden sollen.",
         "data": {
           "delete_ids": "Zu löschende Anwesenheitssensoren"
+        }
+      },
+      "device_monitoring": {
+        "title": "Geräte Monitoring",
+        "description": "Überwache beliebige Geräte, Sensoren und Zustände inkl. Protokoll und Handy-Push.",
+        "menu_options": {
+          "device_monitoring_add": "➕ Neue Überwachung hinzufügen",
+          "device_monitoring_push": "📱 Push-Zielgerät & Push-Einstellungen",
+          "device_monitoring_delete": "🗑️ Überwachung löschen"
+        }
+      },
+      "device_monitoring_push": {
+        "title": "Monitoring-Push konfigurieren",
+        "data": {
+          "monitoring_push_enabled": "Push-Benachrichtigungen für Geräte Monitoring aktiv",
+          "monitoring_notify_services": "Zielgerät(e) für Monitoring-Push (Handy / Notify)"
+        }
+      },
+      "device_monitoring_add": {
+        "title": "Neue Geräte-Überwachung",
+        "data": {
+          "name": "Name der Überwachung (z. B. Küche Licht Offline)",
+          "entity_ids": "Zu überwachende Geräte / Sensoren",
+          "preset": "Ziel-Zustand (wann melden?)",
+          "watch_states": "Eigene Ziel-Zustände (nur bei „Eigene Ziel-Zustände“, kommagetrennt)",
+          "for_seconds": "Entprellung / Erst melden nach (Sekunden, 0 = sofort)",
+          "push_enabled": "Bei Auslösung Push ans Handy senden",
+          "notify_recovery": "Auch Entwarnung senden, wenn wieder normal",
+          "log_all_changes": "Alle Zustandsänderungen ins Protokoll schreiben"
+        }
+      },
+      "device_monitoring_delete": {
+        "title": "Überwachung löschen",
+        "data": {
+          "delete_ids": "Zu löschende Überwachungen"
         }
       }
     },

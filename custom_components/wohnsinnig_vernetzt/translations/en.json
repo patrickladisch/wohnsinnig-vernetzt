@@ -25,6 +25,7 @@
         "title": "Configure Wohnsinnig vernetzt",
         "description": "Choose the section you want to configure.",
         "menu_options": {
+          "device_monitoring": "📡 Device Monitoring (Offline Check, Log & Push)",
           "presence_sensors": "👤 Presence Sensors (People & Alarm)",
           "pv": "☀️ PV Surplus (Sensors & Actions)",
           "wakeup": "🌅 Wake-Up Light (Lights, Phone Alarm, Duration & Automations)",
@@ -155,6 +156,40 @@
         "title": "Delete Presence Sensor",
         "data": {
           "delete_ids": "Sensors to remove"
+        }
+      },
+      "device_monitoring": {
+        "title": "Device Monitoring",
+        "menu_options": {
+          "device_monitoring_add": "➕ Add new monitor",
+          "device_monitoring_push": "📱 Push target & settings",
+          "device_monitoring_delete": "🗑️ Delete monitor"
+        }
+      },
+      "device_monitoring_push": {
+        "title": "Monitoring Push Settings",
+        "data": {
+          "monitoring_push_enabled": "Enable push notifications for Device Monitoring",
+          "monitoring_notify_services": "Target device(s) for monitoring push"
+        }
+      },
+      "device_monitoring_add": {
+        "title": "Add Device Monitor",
+        "data": {
+          "name": "Monitor name",
+          "entity_ids": "Entities / devices to monitor",
+          "preset": "Target state",
+          "watch_states": "Custom target states (comma-separated)",
+          "for_seconds": "Debounce delay (seconds, 0 = immediate)",
+          "push_enabled": "Send phone push on trigger",
+          "notify_recovery": "Also notify when recovered",
+          "log_all_changes": "Write all state changes to protocol"
+        }
+      },
+      "device_monitoring_delete": {
+        "title": "Delete Monitor",
+        "data": {
+          "delete_ids": "Monitors to remove"
         }
       }
     },

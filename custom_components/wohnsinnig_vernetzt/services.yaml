@@ -126,3 +126,11 @@ reset_pv_daily_triggers:
 evaluate_presence_sensors:
   name: Anwesenheitssensoren jetzt prüfen
   description: Bewertet alle kombinierten Anwesenheitssensoren (Standort, WLAN & Bewegungsmelder) sofort neu.
+
+clear_monitoring_log:
+  name: Geräte-Monitoring Protokoll leeren
+  description: Löscht alle protokollierten Zustandsänderungen im Geräte Monitoring.
+
+test_monitoring_push:
+  name: Test-Monitoring-Push senden
+  description: Sendet sofort eine Test-Push-Benachrichtigung an das gewählte Monitoring-Zielgerät.

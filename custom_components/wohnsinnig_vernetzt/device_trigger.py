@@ -35,7 +35,7 @@ async def async_get_triggers(
             and len(pair) >= 2
             and pair[0] == DOMAIN
             and str(pair[1]).endswith(
-                ("_presence", "_blueprints", "_checks", "_wakeup", "_pv", "_presence_sensors")
+                ("_presence", "_blueprints", "_checks", "_wakeup", "_pv", "_presence_sensors", "_device_monitoring")
             )
             for pair in (device.identifiers or ())
         )
