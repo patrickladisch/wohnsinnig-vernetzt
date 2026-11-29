@@ -157,9 +157,9 @@ def normalize_presence_sensor_def(
     if not (location_entities or wifi_entities or motion_entities or extra_entities):
         return None
 
-    combine_mode = str(raw.get("combine_mode") or PRESENCE_COMBINE_ANY).strip().lower()
+    combine_mode = str(raw.get("combine_mode") or PRESENCE_COMBINE_ALL).strip().lower()
     if combine_mode not in (PRESENCE_COMBINE_ANY, PRESENCE_COMBINE_ALL):
-        combine_mode = PRESENCE_COMBINE_ANY
+        combine_mode = PRESENCE_COMBINE_ALL
 
     home_wifi_ssids = normalize_ssid_list(raw.get("home_wifi_ssids"))
     motion_timeout_minutes = _safe_int(
@@ -715,13 +715,17 @@ class PresenceSensorsManager:
         if waiting_for_away:
             reason_text = f"Wechselt in ~{away_in_min} Min auf Abwesend ({', '.join(away_reasons)})"
         elif final_present:
-            reason_text = ", ".join(active_reasons[:3]) if active_reasons else "Zuhause"
+            if sdef["combine_mode"] == PRESENCE_COMBINE_ALL and active_reasons:
+                reason_text = f"Alle aktiv: {', '.join(active_reasons[:3])}"
+            else:
+                reason_text = ", ".join(active_reasons[:3]) if active_reasons else "Zuhause"
         else:
-            reason_text = (
-                f"Abwesend ({', '.join(away_reasons)})"
-                if away_reasons
-                else "Alle Quellen abwesend"
-            )
+            if sdef["combine_mode"] == PRESENCE_COMBINE_ALL and away_reasons:
+                reason_text = f"Abweichung: {', '.join(away_reasons)}"
+            elif away_reasons:
+                reason_text = f"Abwesend ({', '.join(away_reasons)})"
+            else:
+                reason_text = "Alle Quellen abwesend"
 
         result = {
             "id": sid,

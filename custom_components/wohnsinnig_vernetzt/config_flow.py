@@ -66,7 +66,7 @@ from .const import (
     DEFAULT_PRESENCE_AWAY_DELAY,
     DEFAULT_PRESENCE_JITTER_MINUTES,
     DEFAULT_PRESENCE_MOTION_TIMEOUT,
-    PRESENCE_COMBINE_ANY,
+    PRESENCE_COMBINE_ALL,
     PRESENCE_COMBINE_MODE_LABELS,
     DEFAULT_RSS_URL,
     DEFAULT_SCAN_INTERVAL,
@@ -649,7 +649,7 @@ def _build_add_presence_sensor_schema() -> vol.Schema:
                 )
             ),
             vol.Required(
-                "combine_mode", default=PRESENCE_COMBINE_ANY
+                "combine_mode", default=PRESENCE_COMBINE_ALL
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=mode_opts,

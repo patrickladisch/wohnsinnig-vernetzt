@@ -5273,7 +5273,7 @@ class WohnsinnigVernetztPresenceSensorsCard extends HTMLElement {
     const key = [
       ov ? ov.state : "",
       attrs.jemand_zuhause ?? "",
-      details.map((d) => `${d.id}:${d.is_present}:${d.reason}`).join(";"),
+      details.map((d) => `${d.id}:${d.is_present}:${d.combine_mode}:${d.reason}`).join(";"),
     ].join("|");
     if (key !== this._lastKey) {
       this._lastKey = key;
@@ -5316,26 +5316,36 @@ class WohnsinnigVernetztPresenceSensorsCard extends HTMLElement {
       if (!sensors.length) {
         const empty = document.createElement("div");
         empty.className = "prs-empty";
-        empty.textContent = "Tippe oben rechts auf ⚙️, um Anwesenheitssensoren (z. B. für dich, Frau & Kind) anzulegen.";
+        empty.textContent = "Tippe oben rechts auf ⚙️, um einen Anwesenheitssensor anzulegen.";
         listEl.appendChild(empty);
       } else {
         sensors.forEach((s) => {
           const row = document.createElement("div");
           row.className = "prs-row";
 
+          const dot = document.createElement("span");
+          dot.className = `prs-dot ${s.waiting_for_away ? "wait" : s.is_present ? "home" : "away"}`;
+
           const left = document.createElement("div");
           left.className = "prs-row-left";
-          const name = document.createElement("div");
+
+          const head = document.createElement("div");
+          head.className = "prs-row-head";
+          const name = document.createElement("span");
           name.className = "prs-row-name";
           name.textContent = s.name;
+          const modeTag = document.createElement("span");
+          modeTag.className = "prs-mode";
+          modeTag.textContent = s.combine_mode === "any_present" ? "ODER" : "UND";
+          head.appendChild(name);
+          head.appendChild(modeTag);
+
           const reason = document.createElement("div");
           reason.className = "prs-row-meta";
           reason.textContent = s.reason || s.status_text;
-          left.appendChild(name);
-          left.appendChild(reason);
 
-          const right = document.createElement("div");
-          right.className = "prs-row-right";
+          left.appendChild(head);
+          left.appendChild(reason);
 
           const pill = document.createElement("span");
           pill.className = `prs-pill ${s.waiting_for_away ? "wait" : s.is_present ? "home" : "away"}`;
@@ -5344,10 +5354,10 @@ class WohnsinnigVernetztPresenceSensorsCard extends HTMLElement {
             : s.is_present
             ? "Zuhause"
             : "Abwesend";
-          right.appendChild(pill);
 
+          row.appendChild(dot);
           row.appendChild(left);
-          row.appendChild(right);
+          row.appendChild(pill);
           listEl.appendChild(row);
         });
       }
@@ -5357,12 +5367,12 @@ class WohnsinnigVernetztPresenceSensorsCard extends HTMLElement {
   _renderShell() {
     this.shadowRoot.innerHTML = `
       <style>
-        ha-card { padding: 12px 14px; color: var(--primary-text-color); }
+        ha-card { padding: 14px 16px; color: var(--primary-text-color); }
         .prs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
         .prs-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-        .prs-icon { width: 38px; height: 38px; border-radius: 10px; background: var(--secondary-background-color); display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
+        .prs-icon { width: 38px; height: 38px; border-radius: 12px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
         .prs-titles { min-width: 0; flex: 1; }
-        .prs-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .prs-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .prs-sub { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .prs-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
         .prs-cfg { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); cursor: pointer; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; }
@@ -5370,18 +5380,22 @@ class WohnsinnigVernetztPresenceSensorsCard extends HTMLElement {
         .prs-badge { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }
         .prs-badge.home { background: rgba(76, 175, 80, 0.16); color: var(--success-color, #4caf50); }
         .prs-badge.away { background: var(--secondary-background-color); color: var(--secondary-text-color); }
-        .prs-list { margin-top: 10px; border-top: 1px solid var(--divider-color); padding-top: 6px; max-height: 260px; overflow-y: auto; }
-        .prs-empty { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 10px 4px; }
-        .prs-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--divider-color); }
-        .prs-row:last-child { border-bottom: none; }
+        .prs-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+        .prs-empty { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 12px 4px; }
+        .prs-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--secondary-background-color); }
+        .prs-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .prs-dot.home { background: var(--success-color, #4caf50); box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.2); }
+        .prs-dot.wait { background: var(--warning-color, #ff9800); }
+        .prs-dot.away { background: var(--secondary-text-color); opacity: 0.45; }
         .prs-row-left { min-width: 0; flex: 1; }
+        .prs-row-head { display: flex; align-items: center; gap: 6px; }
         .prs-row-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .prs-mode { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); color: var(--primary-color, #03a9f4); letter-spacing: 0.3px; }
         .prs-row-meta { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .prs-row-right { flex-shrink: 0; }
-        .prs-pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+        .prs-pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; flex-shrink: 0; }
         .prs-pill.home { color: var(--success-color, #4caf50); background: rgba(76, 175, 80, 0.16); }
         .prs-pill.wait { color: var(--warning-color, #ff9800); background: rgba(255, 152, 0, 0.16); }
-        .prs-pill.away { color: var(--secondary-text-color); background: var(--secondary-background-color); }
+        .prs-pill.away { color: var(--secondary-text-color); background: var(--card-background-color); }
       </style>
       <ha-card>
         <div class="prs-head">
@@ -5420,7 +5434,7 @@ if (!window.customCards.some((c) => c.type === "wohnsinnig-vernetzt-presence-sen
   window.customCards.push({
     type: "wohnsinnig-vernetzt-presence-sensors-card",
     name: "Wohnsinnig vernetzt Anwesenheitssensoren",
-    description: "Zeigt kombinierte Anwesenheitssensoren (Standort + WLAN + Bewegung) für Personen & Alarmanlage.",
+    description: "Zeigt kombinierte Anwesenheitssensoren (Standort + WLAN + Bewegung) für Personen & Automationen.",
   });
 }
 
@@ -5434,6 +5448,7 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     this._error = "";
     this._savedMsg = "";
     this._sensors = [];
+    this._overview = null;
     this._cands = {
       location_candidates: [],
       wifi_candidates: [],
@@ -5443,7 +5458,8 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     };
     this._editingIndex = null;
     this._draft = null;
-    this._search = { loc: "", wifi: "", motion: "", extra: "" };
+    this._activeTab = "location"; // location | wifi | motion | extra
+    this._searchQuery = "";
   }
 
   open(hass) {
@@ -5454,7 +5470,8 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     this._savedMsg = "";
     this._editingIndex = null;
     this._draft = null;
-    this._search = { loc: "", wifi: "", motion: "", extra: "" };
+    this._activeTab = "location";
+    this._searchQuery = "";
     if (this.shadowRoot.innerHTML === "") {
       this._renderShell();
     }
@@ -5507,6 +5524,7 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
             extra_entities: [...(s.extra_entities || [])],
           }))
         : [];
+      this._overview = data.overview || null;
       this._cands = {
         location_candidates: data.location_candidates || [],
         wifi_candidates: data.wifi_candidates || [],
@@ -5540,9 +5558,9 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
         presence_sensors: this._sensors,
       });
       this._saving = false;
-      this._savedMsg = "Gespeichert! Neue binary_sensor-Entitäten werden jetzt angelegt…";
+      this._savedMsg = "Gespeichert! Anwesenheitssensoren werden aktualisiert…";
       this._updateFooter();
-      setTimeout(() => this.close(), 950);
+      setTimeout(() => this.close(), 900);
     } catch (err) {
       this._saving = false;
       this._error = err?.body?.error || err?.message || "Speichern fehlgeschlagen.";
@@ -5551,24 +5569,30 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
   }
 
   _startNew(preset) {
-    const defaultSsids = this._cands.detected_ssids.slice(0, 2);
-    const draft = {
+    const defaultSsids = this._cands.detected_ssids.slice(0, 1);
+    const nameMap = {
+      person: "Patrick",
+      wife: "Frau",
+      child: "Kind",
+      alarm: "Haus Anwesenheit",
+    };
+    this._editingIndex = -1;
+    this._draft = {
       id: `ps_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      name: preset === "alarm" ? "Haus Anwesenheit (Alarm)" : preset === "wife" ? "Frau" : preset === "child" ? "Kind" : "Patrick",
+      name: nameMap[preset] || "Neuer Sensor",
       enabled: true,
-      combine_mode: "any_present",
+      combine_mode: "all_present",
       location_entities: [],
       wifi_entities: [],
       home_wifi_ssids: defaultSsids,
       motion_entities: [],
-      motion_timeout_minutes: preset === "alarm" ? 20 : 15,
+      motion_timeout_minutes: 15,
       extra_entities: [],
-      away_delay_minutes: preset === "alarm" ? 3 : 2,
+      away_delay_minutes: 0,
       include_in_anyone_home: preset !== "alarm",
     };
-    this._editingIndex = -1;
-    this._draft = draft;
-    this._search = { loc: "", wifi: "", motion: "", extra: "" };
+    this._activeTab = "location";
+    this._searchQuery = "";
     this._error = "";
     this._renderBody();
   }
@@ -5579,13 +5603,15 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     this._editingIndex = idx;
     this._draft = {
       ...s,
+      combine_mode: s.combine_mode || "all_present",
       location_entities: [...(s.location_entities || [])],
       wifi_entities: [...(s.wifi_entities || [])],
       home_wifi_ssids: [...(s.home_wifi_ssids || [])],
       motion_entities: [...(s.motion_entities || [])],
       extra_entities: [...(s.extra_entities || [])],
     };
-    this._search = { loc: "", wifi: "", motion: "", extra: "" };
+    this._activeTab = "location";
+    this._searchQuery = "";
     this._error = "";
     this._renderBody();
   }
@@ -5594,7 +5620,7 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     if (!this._draft) return true;
     const d = this._draft;
     if (!d.name || !d.name.trim()) {
-      this._error = "Bitte einen Namen (z. B. Patrick, Frau oder Kind) eingeben.";
+      this._error = "Bitte gib einen Namen für den Sensor ein.";
       this._updateFooter();
       return false;
     }
@@ -5604,7 +5630,7 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
       (d.motion_entities?.length || 0) +
       (d.extra_entities?.length || 0);
     if (totalSources === 0) {
-      this._error = "Bitte mindestens eine Quelle (Standort, WLAN, Bewegungsmelder oder Zusatz) auswählen.";
+      this._error = "Bitte wähle mindestens eine Quelle (Standort, WLAN, Bewegung oder Extras) aus.";
       this._updateFooter();
       return false;
     }
@@ -5621,56 +5647,156 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     return true;
   }
 
+  _computeLivePreview(draft) {
+    if (!draft || !this._hass || !this._hass.states) {
+      return { ok: false, text: "Vorschau: —" };
+    }
+    const states = this._hass.states;
+    const groups = [];
+
+    if (draft.location_entities?.length) {
+      const locOk = draft.location_entities.some(
+        (eid) => String(states[eid]?.state || "").toLowerCase() === "home"
+      );
+      groups.push(locOk);
+    }
+
+    if (draft.wifi_entities?.length) {
+      const ssids = (draft.home_wifi_ssids || []).map((s) => s.toLowerCase());
+      const disconn = new Set([
+        "", "not_home", "away", "off", "false", "0", "unknown", "unavailable",
+        "none", "not connected", "<not connected>", "disconnected", "<unknown ssid>", "offline",
+      ]);
+      const wifiOk = draft.wifi_entities.some((eid) => {
+        const st = states[eid];
+        if (!st) return false;
+        const val = String(st.state || "").trim().toLowerCase();
+        if (eid.startsWith("device_tracker.")) return val === "home";
+        if (eid.startsWith("binary_sensor.")) return val === "on";
+        if (disconn.has(val)) return false;
+        if (ssids.length) return ssids.includes(val);
+        return true;
+      });
+      groups.push(wifiOk);
+    }
+
+    if (draft.motion_entities?.length) {
+      const timeoutMs = (Number(draft.motion_timeout_minutes) || 0) * 60000;
+      const nowMs = Date.now();
+      const motOk = draft.motion_entities.some((eid) => {
+        const st = states[eid];
+        if (!st) return false;
+        if (st.state === "on") return true;
+        if (timeoutMs > 0 && st.last_changed) {
+          const chMs = Date.parse(st.last_changed);
+          if (Number.isFinite(chMs) && nowMs - chMs < timeoutMs) return true;
+        }
+        return false;
+      });
+      groups.push(motOk);
+    }
+
+    if (draft.extra_entities?.length) {
+      const extOk = draft.extra_entities.some((eid) => {
+        const val = String(states[eid]?.state || "").toLowerCase();
+        return val === "home" || val === "on" || val === "true";
+      });
+      groups.push(extOk);
+    }
+
+    if (!groups.length) return { ok: false, text: "Noch keine Quelle" };
+    const isPresent =
+      draft.combine_mode === "any_present"
+        ? groups.some(Boolean)
+        : groups.every(Boolean);
+    return {
+      ok: isPresent,
+      text: isPresent ? "Live: Zuhause" : "Live: Abwesend",
+    };
+  }
+
+  _entityFriendlyName(eid) {
+    const st = this._hass?.states?.[eid];
+    if (st?.attributes?.friendly_name) return String(st.attributes.friendly_name).trim();
+    return eid;
+  }
+
   _renderListView() {
     const wrap = this.shadowRoot.getElementById("psd-list");
     const cnt = this.shadowRoot.getElementById("psd-count");
-    if (cnt) cnt.textContent = `${this._sensors.length} angelegt`;
+    const emptyPresets = this.shadowRoot.getElementById("psd-empty-presets");
+    if (cnt) cnt.textContent = `${this._sensors.length} ${this._sensors.length === 1 ? "Sensor" : "Sensoren"}`;
+    if (emptyPresets) emptyPresets.style.display = this._sensors.length ? "none" : "flex";
     if (!wrap) return;
     wrap.innerHTML = "";
 
+    const liveById = {};
+    if (this._overview && Array.isArray(this._overview.sensors)) {
+      this._overview.sensors.forEach((item) => {
+        liveById[item.id] = item;
+      });
+    }
+
     if (!this._sensors.length) {
       const empty = document.createElement("div");
-      empty.className = "dlg-empty";
-      empty.textContent = "Noch keine Anwesenheitssensoren angelegt. Starte einfach über eine der Vorlagen oben!";
+      empty.className = "empty-box";
+      empty.textContent = "Noch kein Anwesenheitssensor angelegt. Klicke auf „+ Neuer Sensor“ oder wähle eine Schnellvorlage.";
       wrap.appendChild(empty);
       return;
     }
 
     this._sensors.forEach((s, idx) => {
+      const live = liveById[s.id];
+      const isHome = live ? Boolean(live.is_present) : false;
+
       const card = document.createElement("div");
-      card.className = "sensor-item";
+      card.className = "s-card";
+
+      const dot = document.createElement("span");
+      dot.className = `s-dot ${live ? (isHome ? "home" : "away") : "away"}`;
 
       const info = document.createElement("div");
-      info.className = "sensor-info";
-      const name = document.createElement("div");
-      name.className = "sensor-name";
+      info.className = "s-info";
+
+      const top = document.createElement("div");
+      top.className = "s-top";
+      const name = document.createElement("span");
+      name.className = "s-name";
       name.textContent = s.name;
+      const modePill = document.createElement("span");
+      modePill.className = `mode-chip ${s.combine_mode === "any_present" ? "or" : "and"}`;
+      modePill.textContent = s.combine_mode === "any_present" ? "ODER" : "UND";
+      top.appendChild(name);
+      top.appendChild(modePill);
 
-      const parts = [];
-      if (s.location_entities?.length) parts.push(`📍 ${s.location_entities.length} Standort`);
-      if (s.wifi_entities?.length) parts.push(`📶 ${s.wifi_entities.length} WLAN`);
-      if (s.motion_entities?.length) parts.push(`🏃 ${s.motion_entities.length} Bew. (${s.motion_timeout_minutes}m)`);
-      if (s.extra_entities?.length) parts.push(`⚡ ${s.extra_entities.length} Extra`);
+      const badges = document.createElement("div");
+      badges.className = "s-badges";
+      if (s.location_entities?.length) badges.innerHTML += `<span class="src-tag">📍 ${s.location_entities.length}</span>`;
+      if (s.wifi_entities?.length) badges.innerHTML += `<span class="src-tag">📶 ${s.wifi_entities.length}</span>`;
+      if (s.motion_entities?.length) badges.innerHTML += `<span class="src-tag">🏃 ${s.motion_entities.length} (${s.motion_timeout_minutes}m)</span>`;
+      if (s.extra_entities?.length) badges.innerHTML += `<span class="src-tag">⚡ ${s.extra_entities.length}</span>`;
 
-      const meta = document.createElement("div");
-      meta.className = "sensor-meta";
-      meta.textContent = parts.join(" • ") || "Keine Quellen";
-      info.appendChild(name);
-      info.appendChild(meta);
+      const sub = document.createElement("div");
+      sub.className = "s-sub";
+      sub.textContent = live ? live.reason : "Wird beim Speichern aktiviert";
+
+      info.appendChild(top);
+      info.appendChild(badges);
+      info.appendChild(sub);
 
       const ctrls = document.createElement("div");
-      ctrls.className = "sensor-ctrls";
+      ctrls.className = "s-ctrls";
 
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.className = "mini-btn";
+      editBtn.className = "icon-btn";
       editBtn.title = "Bearbeiten";
       editBtn.textContent = "✏️";
       editBtn.addEventListener("click", () => this._startEdit(idx));
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "mini-btn danger";
+      delBtn.className = "icon-btn danger";
       delBtn.title = "Löschen";
       delBtn.textContent = "🗑️";
       delBtn.addEventListener("click", () => {
@@ -5680,22 +5806,97 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
 
       ctrls.appendChild(editBtn);
       ctrls.appendChild(delBtn);
+
+      card.appendChild(dot);
       card.appendChild(info);
       card.appendChild(ctrls);
       wrap.appendChild(card);
     });
   }
 
-  _renderChecklist(containerId, countId, candidates, selectedArr, queryStr, onToggle) {
-    const wrap = this.shadowRoot.getElementById(containerId);
-    const cnt = this.shadowRoot.getElementById(countId);
-    const selSet = new Set(selectedArr || []);
-    if (cnt) cnt.textContent = `${selSet.size} gewählt`;
+  _renderSelectedChips() {
+    const wrap = this.shadowRoot.getElementById("psd-selected-strip");
+    if (!wrap || !this._draft) return;
+    wrap.innerHTML = "";
+
+    const groups = [
+      { key: "location_entities", icon: "📍" },
+      { key: "wifi_entities", icon: "📶" },
+      { key: "motion_entities", icon: "🏃" },
+      { key: "extra_entities", icon: "⚡" },
+    ];
+
+    let total = 0;
+    groups.forEach((g) => {
+      (this._draft[g.key] || []).forEach((eid) => {
+        total += 1;
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "sel-chip";
+        chip.title = `${eid} entfernen`;
+        chip.textContent = `${g.icon} ${this._entityFriendlyName(eid)} ×`;
+        chip.addEventListener("click", () => {
+          this._draft[g.key] = (this._draft[g.key] || []).filter((x) => x !== eid);
+          this._renderEditorView();
+        });
+        wrap.appendChild(chip);
+      });
+    });
+
+    wrap.style.display = total > 0 ? "flex" : "none";
+  }
+
+  _renderActiveTabList() {
+    const d = this._draft;
+    if (!d) return;
+
+    const tabConfig = {
+      location: {
+        cands: this._cands.location_candidates,
+        field: "location_entities",
+        placeholder: "Person oder Handy-Standort suchen…",
+      },
+      wifi: {
+        cands: this._cands.wifi_candidates,
+        field: "wifi_entities",
+        placeholder: "Handy-WLAN oder Router-Tracker suchen…",
+      },
+      motion: {
+        cands: this._cands.motion_candidates,
+        field: "motion_entities",
+        placeholder: "Bewegungsmelder oder Präsenzmelder suchen…",
+      },
+      extra: {
+        cands: this._cands.extra_candidates,
+        field: "extra_entities",
+        placeholder: "Zusatz-Sensor, Schalter oder Helfer suchen…",
+      },
+    }[this._activeTab];
+
+    const searchEl = this.shadowRoot.getElementById("psd-tab-search");
+    if (searchEl) {
+      searchEl.placeholder = tabConfig.placeholder;
+      if (searchEl.value !== this._searchQuery) searchEl.value = this._searchQuery;
+    }
+
+    // Tab-specific contextual panels (WLAN SSIDs / Motion Timeout)
+    const wifiPanel = this.shadowRoot.getElementById("psd-wifi-panel");
+    const motionPanel = this.shadowRoot.getElementById("psd-motion-panel");
+    if (wifiPanel) {
+      const hasWifiSensor = (d.wifi_entities || []).some((e) => e.startsWith("sensor."));
+      wifiPanel.style.display = this._activeTab === "wifi" && (hasWifiSensor || (d.home_wifi_ssids?.length || 0) > 0 || (this._cands.detected_ssids?.length || 0) > 0) ? "block" : "none";
+    }
+    if (motionPanel) {
+      motionPanel.style.display = this._activeTab === "motion" ? "flex" : "none";
+    }
+
+    const wrap = this.shadowRoot.getElementById("psd-tab-list");
     if (!wrap) return;
     wrap.innerHTML = "";
 
-    const q = (queryStr || "").trim().toLowerCase();
-    const sorted = [...candidates].sort((a, b) => {
+    const selSet = new Set(d[tabConfig.field] || []);
+    const q = this._searchQuery.trim().toLowerCase();
+    const sorted = [...tabConfig.cands].sort((a, b) => {
       const as = selSet.has(a.entity_id) ? 0 : 1;
       const bs = selSet.has(b.entity_id) ? 0 : 1;
       if (as !== bs) return as - bs;
@@ -5708,39 +5909,49 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
 
     if (!filtered.length) {
       const empty = document.createElement("div");
-      empty.className = "dlg-empty";
+      empty.className = "empty-box";
       empty.textContent = "Keine passende Entität gefunden.";
       wrap.appendChild(empty);
       return;
     }
 
     filtered.slice(0, 80).forEach((item) => {
-      const label = document.createElement("label");
       const checked = selSet.has(item.entity_id);
-      label.className = `chk-row ${checked ? "selected" : ""}`;
+      const row = document.createElement("label");
+      row.className = `pick-row ${checked ? "selected" : ""}`;
 
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = checked;
       cb.addEventListener("change", () => {
-        onToggle(item.entity_id, cb.checked);
-        label.classList.toggle("selected", cb.checked);
+        const nextSet = new Set(d[tabConfig.field] || []);
+        if (cb.checked) nextSet.add(item.entity_id);
+        else nextSet.delete(item.entity_id);
+        d[tabConfig.field] = Array.from(nextSet);
+        this._renderEditorView();
       });
 
       const txt = document.createElement("div");
-      txt.className = "chk-txt";
+      txt.className = "pick-txt";
       const n = document.createElement("div");
-      n.className = "chk-name";
+      n.className = "pick-name";
       n.textContent = item.name;
       const sub = document.createElement("div");
-      sub.className = "chk-sub";
-      sub.textContent = `${item.entity_id} (${item.state})`;
+      sub.className = "pick-sub";
+      sub.textContent = item.entity_id;
       txt.appendChild(n);
       txt.appendChild(sub);
 
-      label.appendChild(cb);
-      label.appendChild(txt);
-      wrap.appendChild(label);
+      const stPill = document.createElement("span");
+      const lowSt = String(item.state || "").toLowerCase();
+      const isGood = lowSt === "home" || lowSt === "on";
+      stPill.className = `st-pill ${isGood ? "on" : ""}`;
+      stPill.textContent = item.state || "—";
+
+      row.appendChild(cb);
+      row.appendChild(txt);
+      row.appendChild(stPill);
+      wrap.appendChild(row);
     });
   }
 
@@ -5766,70 +5977,58 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
           this._draft.home_wifi_ssids = [...cur, ssid];
           this.shadowRoot.getElementById("psd-ssids").value =
             this._draft.home_wifi_ssids.join(", ");
+          this._updatePreviewBadge();
         }
       });
       wrap.appendChild(btn);
     });
   }
 
+  _updatePreviewBadge() {
+    const el = this.shadowRoot.getElementById("psd-live-preview");
+    if (!el || !this._draft) return;
+    const prev = this._computeLivePreview(this._draft);
+    el.textContent = prev.text;
+    el.className = `live-pill ${prev.ok ? "home" : "away"}`;
+  }
+
   _renderEditorView() {
     const d = this._draft;
     if (!d) return;
 
-    this.shadowRoot.getElementById("psd-ed-title").textContent =
-      this._editingIndex === -1
-        ? "➕ Neuen Anwesenheitssensor anlegen"
-        : `✏️ Sensor bearbeiten: ${d.name}`;
     this.shadowRoot.getElementById("psd-name").value = d.name || "";
     this.shadowRoot.getElementById("psd-ssids").value = (d.home_wifi_ssids || []).join(", ");
     this.shadowRoot.getElementById("psd-mtimeout").value = String(d.motion_timeout_minutes ?? 15);
-    this.shadowRoot.getElementById("psd-mode").value = d.combine_mode || "any_present";
-    this.shadowRoot.getElementById("psd-delay").value = String(d.away_delay_minutes ?? 2);
+    this.shadowRoot.getElementById("psd-delay").value = String(d.away_delay_minutes ?? 0);
     this.shadowRoot.getElementById("psd-include").checked = d.include_in_anyone_home !== false;
 
-    const makeToggle = (fieldKey, countId) => (eid, isChecked) => {
-      if (!this._draft) return;
-      const set = new Set(this._draft[fieldKey] || []);
-      if (isChecked) set.add(eid);
-      else set.delete(eid);
-      this._draft[fieldKey] = Array.from(set);
-      const cnt = this.shadowRoot.getElementById(countId);
-      if (cnt) cnt.textContent = `${set.size} gewählt`;
-    };
+    // Update segmented logic cards
+    const cardAll = this.shadowRoot.getElementById("psd-logic-all");
+    const cardAny = this.shadowRoot.getElementById("psd-logic-any");
+    if (cardAll) cardAll.classList.toggle("active", d.combine_mode !== "any_present");
+    if (cardAny) cardAny.classList.toggle("active", d.combine_mode === "any_present");
 
-    this._renderChecklist(
-      "psd-loc-list",
-      "psd-loc-cnt",
-      this._cands.location_candidates,
-      d.location_entities,
-      this._search.loc,
-      makeToggle("location_entities", "psd-loc-cnt")
-    );
-    this._renderChecklist(
-      "psd-wifi-list",
-      "psd-wifi-cnt",
-      this._cands.wifi_candidates,
-      d.wifi_entities,
-      this._search.wifi,
-      makeToggle("wifi_entities", "psd-wifi-cnt")
-    );
-    this._renderChecklist(
-      "psd-motion-list",
-      "psd-motion-cnt",
-      this._cands.motion_candidates,
-      d.motion_entities,
-      this._search.motion,
-      makeToggle("motion_entities", "psd-motion-cnt")
-    );
-    this._renderChecklist(
-      "psd-extra-list",
-      "psd-extra-cnt",
-      this._cands.extra_candidates,
-      d.extra_entities,
-      this._search.extra,
-      makeToggle("extra_entities", "psd-extra-cnt")
-    );
+    // Update tab badges & active state
+    const tabs = [
+      { id: "location", cnt: d.location_entities?.length || 0 },
+      { id: "wifi", cnt: d.wifi_entities?.length || 0 },
+      { id: "motion", cnt: d.motion_entities?.length || 0 },
+      { id: "extra", cnt: d.extra_entities?.length || 0 },
+    ];
+    tabs.forEach((t) => {
+      const btn = this.shadowRoot.getElementById(`psd-tab-${t.id}`);
+      const badge = this.shadowRoot.getElementById(`psd-tab-cnt-${t.id}`);
+      if (btn) btn.classList.toggle("active", this._activeTab === t.id);
+      if (badge) {
+        badge.textContent = String(t.cnt);
+        badge.style.display = t.cnt > 0 ? "inline-flex" : "none";
+      }
+    });
+
+    this._updatePreviewBadge();
+    this._renderSelectedChips();
     this._renderSsidChips();
+    this._renderActiveTabList();
   }
 
   _renderBody() {
@@ -5866,7 +6065,11 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     }
     if (saveBtn) {
       saveBtn.disabled = this._loading || this._saving;
-      saveBtn.textContent = this._saving ? "Speichert…" : "Speichern";
+      saveBtn.textContent = this._saving
+        ? "Speichert…"
+        : this._editingIndex !== null
+        ? "Übernehmen & Speichern"
+        : "Speichern";
     }
   }
 
@@ -5874,56 +6077,102 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: none; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
-        dialog#psd-native { padding: 0; border: none; background: transparent; max-width: min(560px, calc(100vw - 24px)); width: 100%; max-height: 90vh; overflow: visible; color: var(--primary-text-color, #e1e1e1); }
-        dialog#psd-native::backdrop { background: rgba(0, 0, 0, 0.62); }
-        .modal { width: 100%; max-height: 90vh; background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color, #e1e1e1); border-radius: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); border: 1px solid var(--divider-color, rgba(255,255,255,0.12)); display: flex; flex-direction: column; overflow: hidden; }
-        .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid var(--divider-color); }
-        .modal-title { font-size: 16px; font-weight: 600; }
-        .close-btn { background: none; border: none; color: var(--secondary-text-color); font-size: 18px; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
-        .modal-body { padding: 14px 18px; overflow-y: auto; flex: 1; }
-        .dlg-loading { text-align: center; padding: 28px 8px; color: var(--secondary-text-color); font-size: 13px; }
-        .hint { font-size: 12px; color: var(--secondary-text-color); margin-bottom: 10px; line-height: 1.4; }
-        .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-        .section-label { font-size: 13px; font-weight: 600; }
-        .section-count { font-size: 11px; color: var(--primary-color, #03a9f4); font-weight: 600; }
+        dialog#psd-native { padding: 0; border: none; background: transparent; max-width: min(580px, calc(100vw - 24px)); width: 100%; max-height: 90vh; overflow: visible; color: var(--primary-text-color, #e1e1e1); }
+        dialog#psd-native::backdrop { background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(3px); }
+        .modal { width: 100%; max-height: 90vh; background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color, #e1e1e1); border-radius: 18px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55); border: 1px solid var(--divider-color, rgba(255,255,255,0.12)); display: flex; flex-direction: column; overflow: hidden; }
+        .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--divider-color); }
+        .modal-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+        .close-btn { background: var(--secondary-background-color); border: none; color: var(--secondary-text-color); font-size: 15px; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .close-btn:hover { color: var(--primary-text-color); }
+        .modal-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
+        .dlg-loading { text-align: center; padding: 32px 8px; color: var(--secondary-text-color); font-size: 13px; }
+
+        /* Overview */
+        .ov-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+        .ov-meta { font-size: 12px; color: var(--secondary-text-color); }
+        .ov-count { font-size: 13px; font-weight: 700; color: var(--primary-text-color); }
+        .add-main-btn { border: none; border-radius: 10px; padding: 8px 14px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
         .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-        .preset-btn { border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); border-radius: 999px; padding: 5px 10px; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+        .preset-btn { border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); border-radius: 999px; padding: 5px 11px; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
         .preset-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
-        .preset-btn.add { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45); color: var(--primary-color, #03a9f4); }
-        .sensor-list { display: flex; flex-direction: column; gap: 6px; }
-        .sensor-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); }
-        .sensor-info { min-width: 0; flex: 1; }
-        .sensor-name { font-size: 13px; font-weight: 600; }
-        .sensor-meta { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; }
-        .sensor-ctrls { display: flex; gap: 4px; flex-shrink: 0; }
-        .mini-btn { background: var(--card-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 6px; width: 28px; height: 28px; cursor: pointer; font-size: 12px; display: flex; align-items: center; justify-content: center; }
-        .mini-btn.danger:hover { border-color: var(--error-color, #db4437); color: var(--error-color, #db4437); }
-        .ed-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-        .box { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color, rgba(255,255,255,0.03)); margin-bottom: 10px; }
-        .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-        .field label { font-size: 11px; color: var(--secondary-text-color); font-weight: 600; }
-        .field input, .field select { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 13px; width: 100%; box-sizing: border-box; }
-        .search { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; margin-bottom: 5px; }
-        .chk-list { max-height: 125px; overflow-y: auto; border: 1px solid var(--divider-color); border-radius: 8px; padding: 3px; background: var(--card-background-color); }
-        .chk-row { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 6px; cursor: pointer; }
-        .chk-row.selected { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); }
-        .chk-txt { min-width: 0; flex: 1; }
-        .chk-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .chk-sub { font-size: 10px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .ssid-chips { display: none; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
-        .ssid-chip { border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.45); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); color: var(--primary-color, #03a9f4); border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; font-family: inherit; }
-        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-        .inline-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--secondary-background-color); margin-bottom: 8px; }
-        .inline-row label { font-size: 12px; cursor: pointer; }
-        .dlg-empty { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 10px 6px; }
-        .ed-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-        .dlg-status { display: none; margin: 0 18px 10px; padding: 8px 10px; border-radius: 8px; font-size: 12px; }
+        .s-list { display: flex; flex-direction: column; gap: 8px; }
+        .s-card { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 14px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); }
+        .s-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+        .s-dot.home { background: var(--success-color, #4caf50); box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.2); }
+        .s-dot.away { background: var(--secondary-text-color); opacity: 0.4; }
+        .s-info { min-width: 0; flex: 1; }
+        .s-top { display: flex; align-items: center; gap: 6px; }
+        .s-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mode-chip { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
+        .mode-chip.and { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16); color: var(--primary-color, #03a9f4); }
+        .mode-chip.or { background: rgba(255, 152, 0, 0.16); color: var(--warning-color, #ff9800); }
+        .s-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+        .src-tag { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: var(--card-background-color); color: var(--secondary-text-color); }
+        .s-sub { font-size: 11px; color: var(--secondary-text-color); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .s-ctrls { display: flex; gap: 5px; flex-shrink: 0; }
+        .icon-btn { background: var(--card-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+        .icon-btn:hover { border-color: var(--primary-color); }
+        .icon-btn.danger:hover { border-color: var(--error-color, #db4437); color: var(--error-color, #db4437); }
+        .empty-box { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 18px 10px; border-radius: 12px; background: var(--secondary-background-color); }
+
+        /* Modern Editor */
+        .ed-top { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+        .back-btn { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 10px; padding: 7px 11px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
+        .name-input { flex: 1; min-width: 0; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 14px; font-weight: 600; }
+        .live-pill { font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 999px; flex-shrink: 0; white-space: nowrap; }
+        .live-pill.home { background: rgba(76, 175, 80, 0.18); color: var(--success-color, #4caf50); }
+        .live-pill.away { background: var(--secondary-background-color); color: var(--secondary-text-color); }
+
+        /* Segmented Logic Cards */
+        .logic-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+        .logic-card { text-align: left; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); cursor: pointer; font-family: inherit; transition: border-color 0.15s, background 0.15s; }
+        .logic-card.active { border-color: var(--primary-color, #03a9f4); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
+        .logic-title { font-size: 12px; font-weight: 700; margin-bottom: 3px; }
+        .logic-desc { font-size: 11px; color: var(--secondary-text-color); line-height: 1.3; }
+
+        /* Selected Chips Strip */
+        .sel-strip { display: none; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; padding: 8px 10px; border-radius: 12px; background: var(--secondary-background-color); }
+        .sel-chip { border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.4); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); color: var(--primary-text-color); border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; }
+        .sel-chip:hover { border-color: var(--error-color, #db4437); }
+
+        /* Source Tabs */
+        .tab-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+        .tab-btn { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--secondary-text-color); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .tab-btn.active { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .tab-cnt { display: none; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; font-size: 10px; font-weight: 700; background: rgba(0, 0, 0, 0.25); color: inherit; }
+
+        /* Single Clean Picker Area */
+        .picker-box { border: 1px solid var(--divider-color); border-radius: 14px; padding: 10px; background: var(--secondary-background-color); margin-bottom: 12px; }
+        .search { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; margin-bottom: 8px; }
+        .pick-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        .pick-row { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 10px; background: var(--card-background-color); border: 1px solid transparent; cursor: pointer; }
+        .pick-row.selected { border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.55); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
+        .pick-txt { min-width: 0; flex: 1; }
+        .pick-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pick-sub { font-size: 10px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .st-pill { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); flex-shrink: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .st-pill.on { background: rgba(76, 175, 80, 0.16); color: var(--success-color, #4caf50); }
+
+        /* Contextual Sub-Panels */
+        .ctx-panel { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider-color); }
+        .ctx-label { font-size: 11px; font-weight: 600; color: var(--secondary-text-color); margin-bottom: 5px; display: block; }
+        .ctx-input { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; }
+        .ssid-chips { display: none; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+        .ssid-chip { border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.45); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); color: var(--primary-color, #03a9f4); border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer; font-family: inherit; }
+        .ctx-inline { display: none; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider-color); font-size: 12px; }
+        .num-sm { width: 72px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; text-align: center; }
+
+        /* Compact Options Row */
+        .opts-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--secondary-background-color); font-size: 12px; }
+        .opt-item { display: flex; align-items: center; gap: 8px; }
+
+        .dlg-status { display: none; margin: 0 20px 10px; padding: 8px 12px; border-radius: 10px; font-size: 12px; }
         .dlg-status.ok { color: var(--success-color, #4caf50); background: rgba(76, 175, 80, 0.14); }
         .dlg-status.error { color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.14); }
-        .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--divider-color); }
+        .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--divider-color); }
         .foot-link { font-size: 12px; color: var(--primary-color, #03a9f4); text-decoration: none; }
         .foot-btns { display: flex; gap: 8px; }
-        .btn { border: none; border-radius: 8px; padding: 8px 14px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .btn { border: none; border-radius: 10px; padding: 8px 16px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
         .btn.secondary { background: var(--secondary-background-color); color: var(--primary-text-color); }
         .btn.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
         .btn:disabled { opacity: 0.55; cursor: default; }
@@ -5931,7 +6180,7 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
       <dialog id="psd-native">
         <div class="modal" role="document">
           <div class="modal-head">
-            <div class="modal-title">👤 Kombinierte Anwesenheitssensoren</div>
+            <div class="modal-title">👤 Anwesenheitssensoren</div>
             <button id="psd-close" class="close-btn" type="button" aria-label="Schließen">✕</button>
           </div>
 
@@ -5939,99 +6188,75 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
             <div id="psd-loading" class="dlg-loading">Lade Personen, WLAN-Sensoren & Bewegungsmelder…</div>
 
             <div id="psd-main" style="display:none;">
-              <div class="hint">
-                Jeder hier angelegte Sensor wird als eigene <b>binary_sensor</b>-Entität (Zuhause / Abwesend) erstellt – nutzbar in jeder Automation (z. B. Alarmanlage). Zusätzlich gibt es automatisch den Sammel-Sensor <b>Jemand zuhause</b>.
+              <div class="ov-bar">
+                <div>
+                  <div id="psd-count" class="ov-count">0 Sensoren</div>
+                  <div class="ov-meta">Jeder Eintrag erstellt eine eigene binary_sensor-Entität.</div>
+                </div>
+                <button id="psd-add-person" class="add-main-btn" type="button">+ Neuer Sensor</button>
               </div>
-              <div class="section-head">
-                <span class="section-label">Angelegte Anwesenheitssensoren</span>
-                <span id="psd-count" class="section-count">0 angelegt</span>
-              </div>
-              <div class="presets">
-                <button id="psd-add-person" class="preset-btn add" type="button">➕ Neue Person</button>
+
+              <div id="psd-empty-presets" class="presets">
                 <button id="psd-add-wife" class="preset-btn" type="button">👩 Frau</button>
                 <button id="psd-add-child" class="preset-btn" type="button">🧒 Kind</button>
                 <button id="psd-add-alarm" class="preset-btn" type="button">🔒 Haus / Alarm</button>
               </div>
-              <div id="psd-list" class="sensor-list"></div>
+
+              <div id="psd-list" class="s-list"></div>
             </div>
 
             <div id="psd-editor" style="display:none;">
-              <div class="ed-bar">
-                <span id="psd-ed-title" class="section-label">Neuer Sensor</span>
-                <button id="psd-ed-back" class="btn secondary" type="button" style="padding:5px 10px;font-size:12px;">← Zurück</button>
+              <div class="ed-top">
+                <button id="psd-ed-back" class="back-btn" type="button">← Liste</button>
+                <input id="psd-name" class="name-input" type="text" placeholder="Name (z. B. Patrick)" />
+                <span id="psd-live-preview" class="live-pill away">Live: —</span>
               </div>
 
-              <div class="field">
-                <label for="psd-name">Name des Sensors (wird als Entitätsname verwendet)</label>
-                <input id="psd-name" type="text" placeholder="z. B. Patrick, Frau, Kind oder Alarmanlage" />
+              <div class="logic-grid">
+                <button id="psd-logic-all" class="logic-card active" type="button">
+                  <div class="logic-title">🔗 Alle müssen stimmen (UND)</div>
+                  <div class="logic-desc">Zuhause nur wenn alle gewählten Quellen stimmen. Weicht eine ab → Abwesend.</div>
+                </button>
+                <button id="psd-logic-any" class="logic-card" type="button">
+                  <div class="logic-title">🛡️ Eine Quelle reicht (ODER)</div>
+                  <div class="logic-desc">Zuhause sobald eine Quelle aktiv ist. Abwesend erst wenn alle weg sind.</div>
+                </button>
               </div>
 
-              <div class="box">
-                <div class="section-head">
-                  <span class="section-label">1. 📍 Standort / Handy (GPS / Person)</span>
-                  <span id="psd-loc-cnt" class="section-count">0 gewählt</span>
-                </div>
-                <input id="psd-loc-search" class="search" type="search" placeholder="Person oder Handy-Tracker suchen…" />
-                <div id="psd-loc-list" class="chk-list"></div>
+              <div id="psd-selected-strip" class="sel-strip"></div>
+
+              <div class="tab-bar">
+                <button id="psd-tab-location" class="tab-btn active" type="button">📍 Standort <span id="psd-tab-cnt-location" class="tab-cnt">0</span></button>
+                <button id="psd-tab-wifi" class="tab-btn" type="button">📶 WLAN <span id="psd-tab-cnt-wifi" class="tab-cnt">0</span></button>
+                <button id="psd-tab-motion" class="tab-btn" type="button">🏃 Bewegung <span id="psd-tab-cnt-motion" class="tab-cnt">0</span></button>
+                <button id="psd-tab-extra" class="tab-btn" type="button">⚡ Extras <span id="psd-tab-cnt-extra" class="tab-cnt">0</span></button>
               </div>
 
-              <div class="box">
-                <div class="section-head">
-                  <span class="section-label">2. 📶 WLAN / Netzwerk (Router oder Handy-WLAN)</span>
-                  <span id="psd-wifi-cnt" class="section-count">0 gewählt</span>
-                </div>
-                <input id="psd-wifi-search" class="search" type="search" placeholder="WLAN-Sensor oder Router-Tracker suchen…" />
-                <div id="psd-wifi-list" class="chk-list"></div>
-                <div class="field" style="margin-top:8px;margin-bottom:0;">
-                  <label for="psd-ssids">Heim-WLAN-Namen / SSIDs (kommagetrennt, für Handy-WLAN-Sensoren)</label>
-                  <input id="psd-ssids" type="text" placeholder="z. B. MeinWLAN, MeinWLAN_5G" />
+              <div class="picker-box">
+                <input id="psd-tab-search" class="search" type="search" placeholder="Suchen…" />
+                <div id="psd-tab-list" class="pick-list"></div>
+
+                <div id="psd-wifi-panel" class="ctx-panel" style="display:none;">
+                  <label class="ctx-label" for="psd-ssids">Heim-WLAN-Namen / SSIDs (nur für Handy-WLAN-Sensoren)</label>
+                  <input id="psd-ssids" class="ctx-input" type="text" placeholder="z. B. MeinWLAN" />
                   <div id="psd-ssid-chips" class="ssid-chips"></div>
                 </div>
-              </div>
 
-              <div class="box">
-                <div class="section-head">
-                  <span class="section-label">3. 🏃 Bewegungsmelder / Präsenzmelder</span>
-                  <span id="psd-motion-cnt" class="section-count">0 gewählt</span>
-                </div>
-                <input id="psd-motion-search" class="search" type="search" placeholder="Bewegungsmelder suchen…" />
-                <div id="psd-motion-list" class="chk-list"></div>
-                <div class="field" style="margin-top:8px;margin-bottom:0;">
-                  <label for="psd-mtimeout">Keine Bewegung seit (Minuten, danach erst „Abwesend“)</label>
-                  <input id="psd-mtimeout" type="number" min="0" max="240" value="15" />
+                <div id="psd-motion-panel" class="ctx-inline">
+                  <label for="psd-mtimeout">Bewegungsmelder noch als „belegt“ werten (Min, 0 = nur live)</label>
+                  <input id="psd-mtimeout" class="num-sm" type="number" min="0" max="240" value="15" />
                 </div>
               </div>
 
-              <details class="box">
-                <summary style="cursor:pointer;font-size:12px;font-weight:600;margin-bottom:6px;">
-                  4. ⚡ Optionale Zusatz-Sensoren (<span id="psd-extra-cnt">0 gewählt</span>)
-                </summary>
-                <input id="psd-extra-search" class="search" type="search" placeholder="Schalter, Helfer oder Tracker suchen…" />
-                <div id="psd-extra-list" class="chk-list"></div>
-              </details>
-
-              <div class="grid-2">
-                <div class="field">
-                  <label for="psd-mode">Kombinations-Logik</label>
-                  <select id="psd-mode">
-                    <option value="any_present">Sicher (Alarm): Abwesend erst wenn ALLE weg</option>
-                    <option value="all_present">Strikt: Zuhause nur wenn ALLE aktiv</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="psd-delay">Abwesend-Verzögerung (Min)</label>
-                  <input id="psd-delay" type="number" min="0" max="120" value="2" />
-                </div>
-              </div>
-
-              <div class="inline-row">
-                <label for="psd-include">In Sammel-Sensor „Jemand zuhause“ einbeziehen</label>
-                <input id="psd-include" type="checkbox" checked />
-              </div>
-
-              <div class="ed-actions">
-                <button id="psd-ed-cancel" class="btn secondary" type="button">Verwerfen</button>
-                <button id="psd-ed-ok" class="btn primary" type="button">Sensor übernehmen</button>
+              <div class="opts-bar">
+                <label class="opt-item">
+                  <span>Abwesend-Verzögerung (Min)</span>
+                  <input id="psd-delay" class="num-sm" type="number" min="0" max="120" value="0" />
+                </label>
+                <label class="opt-item" style="cursor:pointer;">
+                  <input id="psd-include" type="checkbox" checked />
+                  <span>In „Jemand zuhause“</span>
+                </label>
               </div>
             </div>
           </div>
@@ -6066,15 +6291,41 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     this.shadowRoot.getElementById("psd-add-child").addEventListener("click", () => this._startNew("child"));
     this.shadowRoot.getElementById("psd-add-alarm").addEventListener("click", () => this._startNew("alarm"));
 
-    const closeEd = () => {
-      this._editingIndex = null;
-      this._draft = null;
-      this._error = "";
-      this._renderBody();
-    };
-    this.shadowRoot.getElementById("psd-ed-back").addEventListener("click", closeEd);
-    this.shadowRoot.getElementById("psd-ed-cancel").addEventListener("click", closeEd);
-    this.shadowRoot.getElementById("psd-ed-ok").addEventListener("click", () => this._commitDraft());
+    this.shadowRoot.getElementById("psd-ed-back").addEventListener("click", () => {
+      if (this._draft && this._editingIndex !== null) {
+        this._commitDraft();
+      } else {
+        this._editingIndex = null;
+        this._draft = null;
+        this._renderBody();
+      }
+    });
+
+    this.shadowRoot.getElementById("psd-logic-all").addEventListener("click", () => {
+      if (this._draft) {
+        this._draft.combine_mode = "all_present";
+        this._renderEditorView();
+      }
+    });
+    this.shadowRoot.getElementById("psd-logic-any").addEventListener("click", () => {
+      if (this._draft) {
+        this._draft.combine_mode = "any_present";
+        this._renderEditorView();
+      }
+    });
+
+    ["location", "wifi", "motion", "extra"].forEach((tabId) => {
+      this.shadowRoot.getElementById(`psd-tab-${tabId}`).addEventListener("click", () => {
+        this._activeTab = tabId;
+        this._searchQuery = "";
+        this._renderEditorView();
+      });
+    });
+
+    this.shadowRoot.getElementById("psd-tab-search").addEventListener("input", (ev) => {
+      this._searchQuery = ev.target.value || "";
+      this._renderActiveTabList();
+    });
 
     this.shadowRoot.getElementById("psd-name").addEventListener("input", (ev) => {
       if (this._draft) this._draft.name = ev.target.value;
@@ -6085,15 +6336,14 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
           .split(/[,;\n]+/)
           .map((s) => s.trim())
           .filter(Boolean);
+        this._updatePreviewBadge();
       }
     });
     this.shadowRoot.getElementById("psd-mtimeout").addEventListener("change", (ev) => {
       if (this._draft) {
         this._draft.motion_timeout_minutes = Math.max(0, Math.min(240, parseInt(ev.target.value, 10) || 0));
+        this._updatePreviewBadge();
       }
-    });
-    this.shadowRoot.getElementById("psd-mode").addEventListener("change", (ev) => {
-      if (this._draft) this._draft.combine_mode = ev.target.value;
     });
     this.shadowRoot.getElementById("psd-delay").addEventListener("change", (ev) => {
       if (this._draft) {
@@ -6102,23 +6352,6 @@ class WohnsinnigVernetztPresenceSensorsConfigDialog extends HTMLElement {
     });
     this.shadowRoot.getElementById("psd-include").addEventListener("change", (ev) => {
       if (this._draft) this._draft.include_in_anyone_home = Boolean(ev.target.checked);
-    });
-
-    this.shadowRoot.getElementById("psd-loc-search").addEventListener("input", (ev) => {
-      this._search.loc = ev.target.value || "";
-      this._renderEditorView();
-    });
-    this.shadowRoot.getElementById("psd-wifi-search").addEventListener("input", (ev) => {
-      this._search.wifi = ev.target.value || "";
-      this._renderEditorView();
-    });
-    this.shadowRoot.getElementById("psd-motion-search").addEventListener("input", (ev) => {
-      this._search.motion = ev.target.value || "";
-      this._renderEditorView();
-    });
-    this.shadowRoot.getElementById("psd-extra-search").addEventListener("input", (ev) => {
-      this._search.extra = ev.target.value || "";
-      this._renderEditorView();
     });
   }
 }

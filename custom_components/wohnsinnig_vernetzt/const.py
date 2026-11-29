@@ -1,7 +1,7 @@
 """Konstanten für Wohnsinnig vernetzt."""
 
 DOMAIN = "wohnsinnig_vernetzt"
-VERSION = "2.11.0"
+VERSION = "2.12.0"
 
 DEFAULT_RSS_URL = "https://anchor.fm/s/111a8abd0/podcast/rss"
 DEFAULT_BLUEPRINTS_URL = "https://www.wohnsinnigvernetzt.de/"
@@ -199,12 +199,12 @@ SERVICE_RESET_PV_DAILY = "reset_pv_daily_triggers"
 PRESENCE_COMBINE_ANY = "any_present"
 PRESENCE_COMBINE_ALL = "all_present"
 PRESENCE_COMBINE_MODE_LABELS = {
-    PRESENCE_COMBINE_ANY: "Sicher (Alarmanlage): Abwesend erst wenn ALLE Quellen abwesend",
-    PRESENCE_COMBINE_ALL: "Strikt: Zuhause nur wenn ALLE Quellen gleichzeitig aktiv",
+    PRESENCE_COMBINE_ALL: "UND (Standard): Zuhause nur wenn alle Quellen stimmen – weicht eine ab → Abwesend",
+    PRESENCE_COMBINE_ANY: "ODER: Zuhause sobald eine Quelle aktiv ist – abwesend erst wenn alle weg",
 }
 
 DEFAULT_PRESENCE_MOTION_TIMEOUT = 15
-DEFAULT_PRESENCE_AWAY_DELAY = 2
+DEFAULT_PRESENCE_AWAY_DELAY = 0
 
 CONF_PRESENCE_SENSORS = "presence_sensors"
 
