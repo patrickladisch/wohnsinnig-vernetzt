@@ -51,11 +51,12 @@ class WohnsinnigVernetztInfographicImage(WohnsinnigVernetztEntity, ImageEntity):
         self._attr_image_last_updated = dt_util.utcnow()
 
     def _resolve_info(self) -> tuple[str, str]:
-        """Liefert (url, titel) für die aktuell passende Infografik."""
-        info = self.coordinator.get_current_infographic()
+        """Liefert (url, titel) für die aktuellste Episoden-Infografik."""
+        info = self.coordinator.get_latest_infographic()
         if info and info.get("url"):
             return info["url"], info.get("title", "Episoden-Infografik")
-        ep = self.coordinator.get_selected_episode()
+        episodes = self.coordinator.get_episodes()
+        ep = episodes[0] if episodes else self.coordinator.get_selected_episode()
         if ep and ep.get("rss_image") and ep["rss_image"].startswith(("http://", "https://")):
             return ep["rss_image"], ep.get("title", "Podcast Cover")
         return "", "Wohnsinnig vernetzt"
@@ -74,11 +75,16 @@ class WohnsinnigVernetztInfographicImage(WohnsinnigVernetztEntity, ImageEntity):
     @property
     def extra_state_attributes(self) -> dict:
         url, title = self._resolve_info()
-        ep = self.coordinator.get_selected_episode() or {}
-        matched = self.coordinator.get_current_infographic()
+        episodes = self.coordinator.get_episodes()
+        latest_ep = episodes[0] if episodes else {}
+        matched = self.coordinator.get_latest_infographic()
         return {
-            "episode_number": ep.get("episode_number"),
-            "episode_title": ep.get("title", ""),
+            "episode_number": (
+                matched.get("episode_number")
+                if matched
+                else latest_ep.get("episode_number")
+            ),
+            "episode_title": latest_ep.get("title", ""),
             "has_infographic": matched is not None,
             "infographic_filename": matched.get("filename", "") if matched else "",
             "image_url": url,

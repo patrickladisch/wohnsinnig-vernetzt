@@ -239,9 +239,13 @@ def _parse_rss(xml_text: str, override_logo_url: str = "") -> dict:
         )
         ep_image = podcast_image if override_logo_url.strip() else rss_ep_image
 
+        raw_ep_num = (item.findtext(f"{{{ITUNES_NS}}}episode") or "").strip()
+        parsed_ep_num = int(raw_ep_num) if raw_ep_num.isdigit() and int(raw_ep_num) > 0 else None
+
         episodes.append(
             {
                 "guid": guid,
+                "episode_number": parsed_ep_num,
                 "title": title,
                 "pub_date": pub_date,
                 "duration": duration,
@@ -254,10 +258,11 @@ def _parse_rss(xml_text: str, override_logo_url: str = "") -> dict:
             }
         )
 
-    # Episodennummern chronologisch zuweisen (älteste = 1, neueste = Anzahl Folgen, z. B. 23)
+    # Episodennummern zuweisen (bevorzugt explizite itunes:episode, sonst chronologisch)
     total_episodes = len(episodes)
     for pos, ep in enumerate(episodes):
-        ep["episode_number"] = total_episodes - pos
+        if not isinstance(ep.get("episode_number"), int) or ep["episode_number"] <= 0:
+            ep["episode_number"] = total_episodes - pos
 
     return {
         "title": podcast_title,
@@ -1005,9 +1010,17 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
     def get_alerts(self) -> list[dict]:
         return (self.data or {}).get("alerts", [])
 
+    def get_latest_infographic(self) -> dict | None:
+        """Liefert immer die aktuellste Episoden-Infografik (höchste Folgennummer, z. B. 23)."""
+        infographics = self.get_infographics()
+        if not infographics:
+            return None
+        return infographics[0]
+
     def get_current_infographic(self, episode: dict | None = None) -> dict | None:
-        ep = episode or self.get_selected_episode()
-        return match_episode_infographic(ep, self.get_infographics())
+        if episode is None:
+            return self.get_latest_infographic()
+        return match_episode_infographic(episode, self.get_infographics())
 
     def get_public_push_image(self, episode: dict | None = None) -> str:
         """Liefert eine öffentlich per HTTPS erreichbare Bild-URL für Push-Vorschauen."""
@@ -1434,7 +1447,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             return infographics
 
         base_dir = self.blueprints_url.rstrip("/") + "/"
-        for ext in ("jpeg", "jpg", "png"):
+        for ext in ("jpeg", "jpg", "png", "webp"):
             candidate_url = f"{base_dir}{episode_number}.{ext}"
             try:
                 async with session.head(
@@ -1821,20 +1834,37 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             ) from err
 
         blueprints, infographics = await self._async_fetch_website_assets(session)
+        probe_numbers: list[int] = []
         if data["episodes"]:
             latest_num = data["episodes"][0].get("episode_number")
             if isinstance(latest_num, int) and latest_num > 0:
-                infographics = await self._async_ensure_episode_infographic(
-                    session, latest_num, infographics
-                )
+                probe_numbers.append(latest_num)
+        if infographics:
+            highest_found = infographics[0].get("episode_number")
+            if isinstance(highest_found, int) and highest_found > 0:
+                probe_numbers.append(highest_found + 1)
+        for num_to_probe in dict.fromkeys(probe_numbers):
+            infographics = await self._async_ensure_episode_infographic(
+                session, num_to_probe, infographics
+            )
         alerts = await self._async_fetch_alerts(session)
 
         data["blueprints"] = blueprints
         data["infographics"] = infographics
         data["alerts"] = alerts
 
-        if data["episodes"] and not self.selected_episode_guid:
-            self.selected_episode_guid = data["episodes"][0]["guid"]
+        if data["episodes"]:
+            latest_guid = data["episodes"][0]["guid"]
+            prev_episodes = (self.data or {}).get("episodes", [])
+            prev_latest_guid = prev_episodes[0]["guid"] if prev_episodes else None
+            if not self.selected_episode_guid:
+                self.selected_episode_guid = latest_guid
+            elif (
+                prev_latest_guid
+                and prev_latest_guid != latest_guid
+                and self.selected_episode_guid == prev_latest_guid
+            ):
+                self.selected_episode_guid = latest_guid
 
         if blueprints and not self.selected_blueprint_id:
             self.selected_blueprint_id = blueprints[0]["id"]

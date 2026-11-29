@@ -634,10 +634,10 @@ def _read_local_hash(path: Path) -> str:
 
 # Erkennt numerische Episoden-Infografiken wie '23.jpeg', '18.jpg', '3.png' oder '/pfad/23.jpeg'
 _NUMERIC_IMAGE_RE = re.compile(
-    r"""(?P<q>["'`])(?P<url>(?:(?:https?://|(?:\.\.?/|/|[a-zA-Z0-9_-]+/)*)?)(?P<num>\d+)\.(?:jpe?g|png)(?:\?[^"'`<>\n\r]*)?)(?P=q)""",
+    r"""(?P<q>["'`])(?P<url>(?:(?:https?://|(?:\.\.?/|/|[a-zA-Z0-9_-]+/)*)?)(?P<num>\d+)\.(?:jpe?g|png|webp)(?:\?[^"'`<>\n\r]*)?)(?P=q)""",
     re.IGNORECASE,
 )
-_NUMERIC_STEM_RE = re.compile(r"^(\d+)\.(?:jpe?g|png)$", re.IGNORECASE)
+_NUMERIC_STEM_RE = re.compile(r"^(\d+)\.(?:jpe?g|png|webp)$", re.IGNORECASE)
 
 
 def _extract_numeric_episode_from_url(url: str) -> int | None:
@@ -696,8 +696,8 @@ class _InfographicHTMLParser(HTMLParser):
         attrs_dict = {k.lower(): (v or "") for k, v in attrs}
         if ltag == "script":
             self._in_script = True
-        if ltag == "img":
-            for key in ("src", "data-src", "data-full", "data-image"):
+        if ltag in ("img", "a", "source"):
+            for key in ("src", "href", "data-src", "data-full", "data-image"):
                 val = attrs_dict.get(key, "").strip()
                 if val and not val.startswith("{"):
                     self._add_candidate(val)
@@ -705,7 +705,7 @@ class _InfographicHTMLParser(HTMLParser):
             if not attr_val:
                 continue
             if attr_name in ("x-data", "x-init", "onclick", "@click") and any(
-                ext in attr_val.lower() for ext in (".png", ".jpg", ".jpeg")
+                ext in attr_val.lower() for ext in (".png", ".jpg", ".jpeg", ".webp")
             ):
                 self.js_blobs.append(attr_val)
 
