@@ -49,6 +49,10 @@ from .const import (
     CONF_PV_INVERT_SURPLUS,
     CONF_PV_RULES,
     CONF_PV_SURPLUS_ENTITY,
+    CONF_WAKEUP_POST_BRIGHTNESS_PCT,
+    CONF_WAKEUP_POST_COLOR_HEX,
+    CONF_WAKEUP_POST_KELVIN,
+    CONF_WAKEUP_POST_MODE,
     CONF_WAKEUP_TIME,
     DEFAULT_ALERTS_URL,
     DEFAULT_BATTERY_PUSH_ENABLED,
@@ -85,7 +89,12 @@ from .const import (
     PV_ACTION_TYPE_LABELS,
     PV_TRIGGER_EITHER,
     PV_TRIGGER_MODE_LABELS,
+    DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+    DEFAULT_WAKEUP_POST_COLOR_HEX,
+    DEFAULT_WAKEUP_POST_KELVIN,
+    DEFAULT_WAKEUP_POST_MODE,
     WAKEUP_MODE_LABELS,
+    WAKEUP_POST_MODE_LABELS,
     DOMAIN,
     NOTIFY_NONE,
 )
@@ -106,6 +115,8 @@ from .presence_sensors import (
 )
 from .wakeup_light import (
     get_alarm_sensor_candidates,
+    normalize_post_wakeup_hex,
+    normalize_post_wakeup_mode,
     normalize_wakeup_alarm_entity,
     normalize_wakeup_automations,
     normalize_wakeup_lights,
@@ -454,6 +465,45 @@ def _build_wakeup_schema(hass: HomeAssistant, defaults: dict) -> vol.Schema:
                     )
                 ),
             ): bool,
+            vol.Required(
+                CONF_WAKEUP_POST_MODE,
+                default=normalize_post_wakeup_mode(
+                    defaults.get(CONF_WAKEUP_POST_MODE, DEFAULT_WAKEUP_POST_MODE)
+                ),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value=k, label=v)
+                        for k, v in WAKEUP_POST_MODE_LABELS.items()
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_WAKEUP_POST_BRIGHTNESS_PCT,
+                default=int(
+                    defaults.get(
+                        CONF_WAKEUP_POST_BRIGHTNESS_PCT,
+                        DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+                    )
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+            vol.Required(
+                CONF_WAKEUP_POST_KELVIN,
+                default=int(
+                    defaults.get(
+                        CONF_WAKEUP_POST_KELVIN, DEFAULT_WAKEUP_POST_KELVIN
+                    )
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=1500, max=9000)),
+            vol.Optional(
+                CONF_WAKEUP_POST_COLOR_HEX,
+                default=normalize_post_wakeup_hex(
+                    defaults.get(
+                        CONF_WAKEUP_POST_COLOR_HEX, DEFAULT_WAKEUP_POST_COLOR_HEX
+                    )
+                ),
+            ): str,
         }
     )
 
@@ -682,6 +732,10 @@ class WohnsinnigVernetztOptionsFlow(config_entries.OptionsFlow):
             current[CONF_WAKEUP_AUTO_PAUSE] = wm.auto_pause
             current[CONF_WAKEUP_PAUSE_AUTOMATIONS] = list(wm.manual_pause_automations)
             current[CONF_WAKEUP_SUNRISE_COLOR] = wm.sunrise_color
+            current[CONF_WAKEUP_POST_MODE] = wm.post_mode
+            current[CONF_WAKEUP_POST_BRIGHTNESS_PCT] = wm.post_brightness_pct
+            current[CONF_WAKEUP_POST_KELVIN] = wm.post_kelvin
+            current[CONF_WAKEUP_POST_COLOR_HEX] = wm.post_color_hex
             pm_pv = coordinator.pv_manager
             current[CONF_PV_SURPLUS_ENTITY] = pm_pv.surplus_entity
             current[CONF_PV_BATTERY_ENTITY] = pm_pv.battery_entity
@@ -842,6 +896,12 @@ class WohnsinnigVernetztOptionsFlow(config_entries.OptionsFlow):
             merged[CONF_WAKEUP_TIME] = parse_wakeup_time(
                 merged.get(CONF_WAKEUP_TIME)
             ).strftime("%H:%M")
+            merged[CONF_WAKEUP_POST_MODE] = normalize_post_wakeup_mode(
+                merged.get(CONF_WAKEUP_POST_MODE)
+            )
+            merged[CONF_WAKEUP_POST_COLOR_HEX] = normalize_post_wakeup_hex(
+                merged.get(CONF_WAKEUP_POST_COLOR_HEX)
+            )
             return self.async_create_entry(title="", data=merged)
 
         return self.async_show_form(

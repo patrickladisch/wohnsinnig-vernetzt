@@ -56,6 +56,10 @@ from .const import (
     CONF_PV_INVERT_SURPLUS,
     CONF_PV_RULES,
     CONF_PV_SURPLUS_ENTITY,
+    CONF_WAKEUP_POST_BRIGHTNESS_PCT,
+    CONF_WAKEUP_POST_COLOR_HEX,
+    CONF_WAKEUP_POST_KELVIN,
+    CONF_WAKEUP_POST_MODE,
     CONF_WAKEUP_TIME,
     DEFAULT_ALERTS_URL,
     DEFAULT_BATTERY_PUSH_ENABLED,
@@ -81,6 +85,10 @@ from .const import (
     DEFAULT_PV_BATTERY_ENTITY,
     DEFAULT_PV_INVERT_SURPLUS,
     DEFAULT_PV_SURPLUS_ENTITY,
+    DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+    DEFAULT_WAKEUP_POST_COLOR_HEX,
+    DEFAULT_WAKEUP_POST_KELVIN,
+    DEFAULT_WAKEUP_POST_MODE,
     DEFAULT_WAKEUP_TIME,
     DEVICE_CONFIG_URL,
     DEVICE_MANUFACTURER,
@@ -112,6 +120,8 @@ from .presence_simulation import (
 )
 from .wakeup_light import (
     get_alarm_sensor_candidates,
+    normalize_post_wakeup_hex,
+    normalize_post_wakeup_mode,
     normalize_wakeup_alarm_entity,
     normalize_wakeup_automations,
     normalize_wakeup_lights,
@@ -569,6 +579,10 @@ class WohnsinnigVernetztWakeUpConfigView(HomeAssistantView):
                     "wakeup_auto_pause": wm.auto_pause,
                     "wakeup_pause_automations": list(wm.manual_pause_automations),
                     "wakeup_sunrise_color": wm.sunrise_color,
+                    "wakeup_post_mode": wm.post_mode,
+                    "wakeup_post_brightness_pct": wm.post_brightness_pct,
+                    "wakeup_post_kelvin": wm.post_kelvin,
+                    "wakeup_post_color_hex": wm.post_color_hex,
                     "available_lights": lights,
                     "available_automations": automations,
                 }
@@ -613,6 +627,16 @@ class WohnsinnigVernetztWakeUpConfigView(HomeAssistantView):
             days = DEFAULT_WAKEUP_DAYS
         auto_pause = bool(payload.get("wakeup_auto_pause", True))
         sunrise_color = bool(payload.get("wakeup_sunrise_color", True))
+        post_mode = normalize_post_wakeup_mode(payload.get("wakeup_post_mode"))
+        try:
+            post_brightness = max(1, min(100, int(payload.get("wakeup_post_brightness_pct", DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT))))
+        except (TypeError, ValueError):
+            post_brightness = DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT
+        try:
+            post_kelvin = max(1500, min(9000, int(payload.get("wakeup_post_kelvin", DEFAULT_WAKEUP_POST_KELVIN))))
+        except (TypeError, ValueError):
+            post_kelvin = DEFAULT_WAKEUP_POST_KELVIN
+        post_color_hex = normalize_post_wakeup_hex(payload.get("wakeup_post_color_hex"))
 
         merged = {**entry.data, **entry.options}
         merged[CONF_WAKEUP_ENTITIES] = lights
@@ -625,6 +649,10 @@ class WohnsinnigVernetztWakeUpConfigView(HomeAssistantView):
         merged[CONF_WAKEUP_AUTO_PAUSE] = auto_pause
         merged[CONF_WAKEUP_PAUSE_AUTOMATIONS] = automations
         merged[CONF_WAKEUP_SUNRISE_COLOR] = sunrise_color
+        merged[CONF_WAKEUP_POST_MODE] = post_mode
+        merged[CONF_WAKEUP_POST_BRIGHTNESS_PCT] = post_brightness
+        merged[CONF_WAKEUP_POST_KELVIN] = post_kelvin
+        merged[CONF_WAKEUP_POST_COLOR_HEX] = post_color_hex
 
         hass.config_entries.async_update_entry(entry, options=merged)
         return self.json({"status": "ok"})
@@ -917,6 +945,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         wakeup_pause_automations=config.get(CONF_WAKEUP_PAUSE_AUTOMATIONS),
         wakeup_sunrise_color=bool(
             config.get(CONF_WAKEUP_SUNRISE_COLOR, DEFAULT_WAKEUP_SUNRISE_COLOR)
+        ),
+        wakeup_post_mode=normalize_post_wakeup_mode(
+            config.get(CONF_WAKEUP_POST_MODE, DEFAULT_WAKEUP_POST_MODE)
+        ),
+        wakeup_post_brightness_pct=int(
+            config.get(
+                CONF_WAKEUP_POST_BRIGHTNESS_PCT, DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT
+            )
+        ),
+        wakeup_post_kelvin=int(
+            config.get(CONF_WAKEUP_POST_KELVIN, DEFAULT_WAKEUP_POST_KELVIN)
+        ),
+        wakeup_post_color_hex=normalize_post_wakeup_hex(
+            config.get(CONF_WAKEUP_POST_COLOR_HEX, DEFAULT_WAKEUP_POST_COLOR_HEX)
         ),
         pv_surplus_entity=str(
             config.get(CONF_PV_SURPLUS_ENTITY, DEFAULT_PV_SURPLUS_ENTITY)

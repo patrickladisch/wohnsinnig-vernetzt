@@ -3184,6 +3184,7 @@ class WohnsinnigVernetztWakeUpCard extends HTMLElement {
       sensor?.attributes?.auto_aus_minuten ?? "",
       sensor?.attributes?.auto_aus_aktiv ?? "",
       sensor?.attributes?.auto_aus_um ?? "",
+      sensor?.attributes?.nach_weck_zustand ?? "",
     ].join("|");
     if (key !== this._lastKey) {
       this._lastKey = key;
@@ -3314,11 +3315,15 @@ class WohnsinnigVernetztWakeUpCard extends HTMLElement {
         : autoOffMin > 0
         ? `<span class="wu-pill">⏲️ Auto-Aus: ${autoOffMin} Min</span>`
         : "";
+      const postSummary = attrs.nach_weck_zustand && attrs.nach_weck_zustand !== "Aus"
+        ? `<span class="wu-pill">☀️ Danach: ${attrs.nach_weck_zustand}</span>`
+        : "";
       pillsEl.innerHTML = `
         ${sourcePill}
         <span class="wu-pill">💡 ${lampCount} ${lampCount === 1 ? "Lampe" : "Lampen"}</span>
         <span class="wu-pill">⏱️ ${durMin} Min</span>
         ${autoOffPill}
+        ${postSummary}
         ${running ? `<span class="wu-pill">🛡️ ${pausedCnt} Autom. pausiert</span>` : ""}
       `;
     }
@@ -3437,6 +3442,10 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
     this._days = "daily";
     this._autoPause = true;
     this._sunriseColor = true;
+    this._postMode = "keep";
+    this._postBrightness = 80;
+    this._postKelvin = 4000;
+    this._postColorHex = "";
   }
 
   open(hass) {
@@ -3608,6 +3617,10 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
       this._days = data.wakeup_days || "daily";
       this._autoPause = data.wakeup_auto_pause !== false;
       this._sunriseColor = data.wakeup_sunrise_color !== false;
+      this._postMode = data.wakeup_post_mode || "keep";
+      this._postBrightness = Number.isFinite(data.wakeup_post_brightness_pct) ? data.wakeup_post_brightness_pct : 80;
+      this._postKelvin = Number.isFinite(data.wakeup_post_kelvin) ? data.wakeup_post_kelvin : 4000;
+      this._postColorHex = data.wakeup_post_color_hex || "";
       this._availableLights = Array.isArray(data.available_lights) ? data.available_lights : [];
       this._availableAutomations = Array.isArray(data.available_automations) ? data.available_automations : [];
       this._populateFallbackFromHass();
@@ -3641,6 +3654,10 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
         wakeup_auto_pause: this._autoPause,
         wakeup_pause_automations: Array.from(this._selectedAutomations),
         wakeup_sunrise_color: this._sunriseColor,
+        wakeup_post_mode: this._postMode,
+        wakeup_post_brightness_pct: this._postBrightness,
+        wakeup_post_kelvin: this._postKelvin,
+        wakeup_post_color_hex: this._postColorHex,
       });
       this._saving = false;
       this._savedMsg = "Gespeichert! Wake-Up Light übernimmt die Einstellungen…";
@@ -3807,6 +3824,13 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
     sel.value = this._alarmEntity || "";
   }
 
+  _updatePostStateVisibility() {
+    const box = this.shadowRoot && this.shadowRoot.getElementById("wud-post-fields");
+    if (box) {
+      box.style.display = this._postMode === "custom" ? "grid" : "none";
+    }
+  }
+
   _updateManualTimeVisibility() {
     const hintEl = this.shadowRoot.getElementById("wud-alarm-hint");
     const timeField = this.shadowRoot.getElementById("wud-time-field");
@@ -3847,6 +3871,11 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
       this.shadowRoot.getElementById("wud-days").value = this._days;
       this.shadowRoot.getElementById("wud-autopause").checked = this._autoPause;
       this.shadowRoot.getElementById("wud-color").checked = this._sunriseColor;
+      this.shadowRoot.getElementById("wud-post-mode").value = this._postMode;
+      this.shadowRoot.getElementById("wud-post-bri").value = String(this._postBrightness);
+      this.shadowRoot.getElementById("wud-post-kelvin").value = String(this._postKelvin);
+      this.shadowRoot.getElementById("wud-post-hex").value = this._postColorHex;
+      this._updatePostStateVisibility();
       this._updateManualTimeVisibility();
       this._renderLightList();
       this._renderAutoList();
@@ -3962,6 +3991,29 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
                 <label for="wud-color">Sonnenaufgangs-Farbtemperatur (Warmweiß → Tageslicht)</label>
                 <input id="wud-color" type="checkbox" checked />
               </div>
+              <div class="box" style="padding:10px 12px;margin-bottom:10px;">
+                <div class="field" style="margin-bottom:6px;">
+                  <label for="wud-post-mode">Zustand nach Erreichen von 100 %</label>
+                  <select id="wud-post-mode">
+                    <option value="keep">Unverändert lassen (100 % / Auto-Aus)</option>
+                    <option value="custom">Definierter Zustand (Helligkeit / Kelvin / Farbe)</option>
+                  </select>
+                </div>
+                <div id="wud-post-fields" class="grid-2" style="display:none;margin-bottom:0;">
+                  <div class="field">
+                    <label for="wud-post-bri">Helligkeit (%)</label>
+                    <input id="wud-post-bri" type="number" min="1" max="100" value="80" />
+                  </div>
+                  <div class="field">
+                    <label for="wud-post-kelvin">Farbtemperatur (K)</label>
+                    <input id="wud-post-kelvin" type="number" min="1500" max="9000" step="50" value="4000" />
+                  </div>
+                  <div class="field" style="grid-column:1 / -1;margin-bottom:0;">
+                    <label for="wud-post-hex">Feste Farbe Hex (optional, z. B. #FFE4B5; leer = Kelvin)</label>
+                    <input id="wud-post-hex" type="text" placeholder="#FFE4B5" />
+                  </div>
+                </div>
+              </div>
 
               <div class="section" style="margin-bottom:0;">
                 <div class="section-head">
@@ -4034,6 +4086,21 @@ class WohnsinnigVernetztWakeUpConfigDialog extends HTMLElement {
     });
     this.shadowRoot.getElementById("wud-color").addEventListener("change", (ev) => {
       this._sunriseColor = Boolean(ev.target.checked);
+    });
+    this.shadowRoot.getElementById("wud-post-mode").addEventListener("change", (ev) => {
+      this._postMode = ev.target.value || "keep";
+      this._updatePostStateVisibility();
+    });
+    this.shadowRoot.getElementById("wud-post-bri").addEventListener("change", (ev) => {
+      const val = parseInt(ev.target.value, 10);
+      this._postBrightness = Number.isFinite(val) ? Math.max(1, Math.min(100, val)) : 80;
+    });
+    this.shadowRoot.getElementById("wud-post-kelvin").addEventListener("change", (ev) => {
+      const val = parseInt(ev.target.value, 10);
+      this._postKelvin = Number.isFinite(val) ? Math.max(1500, Math.min(9000, val)) : 4000;
+    });
+    this.shadowRoot.getElementById("wud-post-hex").addEventListener("input", (ev) => {
+      this._postColorHex = (ev.target.value || "").trim();
     });
   }
 }

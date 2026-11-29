@@ -81,7 +81,11 @@
           "wakeup_pause_automations": "Additional automations to pause during dimming (optional)",
           "wakeup_sunrise_color": "Smooth sunrise color temperature (warm white → daylight)",
           "wakeup_alarm_entity": "📱 Phone Alarm (Next Alarm Sensor – optional)",
-          "wakeup_auto_off_minutes": "Auto-off after reaching 100% brightness (minutes, 0 = disabled)"
+          "wakeup_auto_off_minutes": "Auto-off after reaching 100% brightness (minutes, 0 = disabled)",
+          "wakeup_post_mode": "State after reaching 100%",
+          "wakeup_post_brightness_pct": "Post-wakeup brightness (%, e.g. 80)",
+          "wakeup_post_kelvin": "Post-wakeup color temperature (Kelvin, e.g. 4000)",
+          "wakeup_post_color_hex": "Post-wakeup color hex (optional, e.g. #FFE4B5; empty = Kelvin)"
         }
       },
       "pv": {

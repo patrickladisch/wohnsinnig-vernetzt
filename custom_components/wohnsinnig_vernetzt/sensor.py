@@ -438,6 +438,11 @@ class WohnsinnigVernetztWakeUpStatusSensor(WohnsinnigVernetztEntity, SensorEntit
             "automationen_pausieren": snap["auto_pause"],
             "pausierte_automationen": snap["paused_automation_names"],
             "sonnenaufgang_farbe": snap["sunrise_color"],
+            "nach_weck_modus": snap["post_mode"],
+            "nach_weck_zustand": snap["post_summary"],
+            "nach_weck_helligkeit_prozent": snap["post_brightness_pct"],
+            "nach_weck_kelvin": snap["post_kelvin"],
+            "nach_weck_farbe_hex": snap["post_color_hex"],
             "letzter_durchlauf": snap["last_run"],
         }
 

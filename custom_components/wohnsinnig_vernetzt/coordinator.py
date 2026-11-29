@@ -59,6 +59,10 @@ from .const import (
     DEFAULT_PV_BATTERY_ENTITY,
     DEFAULT_PV_INVERT_SURPLUS,
     DEFAULT_PV_SURPLUS_ENTITY,
+    DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+    DEFAULT_WAKEUP_POST_COLOR_HEX,
+    DEFAULT_WAKEUP_POST_KELVIN,
+    DEFAULT_WAKEUP_POST_MODE,
     DEFAULT_WAKEUP_TIME,
     DOMAIN,
     EVENT_ALERT_RECEIVED,
@@ -87,6 +91,8 @@ from .presence_simulation import (
 )
 from .wakeup_light import (
     WakeUpLightManager,
+    normalize_post_wakeup_hex,
+    normalize_post_wakeup_mode,
     normalize_wakeup_alarm_entity,
     normalize_wakeup_automations,
     normalize_wakeup_lights,
@@ -315,6 +321,10 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         wakeup_auto_pause: bool = DEFAULT_WAKEUP_AUTO_PAUSE,
         wakeup_pause_automations: list[str] | None = None,
         wakeup_sunrise_color: bool = DEFAULT_WAKEUP_SUNRISE_COLOR,
+        wakeup_post_mode: str = DEFAULT_WAKEUP_POST_MODE,
+        wakeup_post_brightness_pct: int = DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+        wakeup_post_kelvin: int = DEFAULT_WAKEUP_POST_KELVIN,
+        wakeup_post_color_hex: str = DEFAULT_WAKEUP_POST_COLOR_HEX,
         pv_surplus_entity: str = DEFAULT_PV_SURPLUS_ENTITY,
         pv_battery_entity: str = DEFAULT_PV_BATTERY_ENTITY,
         pv_invert_surplus: bool = DEFAULT_PV_INVERT_SURPLUS,
@@ -442,6 +452,10 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         self._config_wakeup_days = str(wakeup_days or DEFAULT_WAKEUP_DAYS)
         self._config_wakeup_auto_pause = bool(wakeup_auto_pause)
         self._config_wakeup_sunrise_color = bool(wakeup_sunrise_color)
+        self._config_wakeup_post_mode = normalize_post_wakeup_mode(wakeup_post_mode)
+        self._config_wakeup_post_brightness_pct = max(1, min(100, int(wakeup_post_brightness_pct or DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT)))
+        self._config_wakeup_post_kelvin = max(1500, min(9000, int(wakeup_post_kelvin or DEFAULT_WAKEUP_POST_KELVIN)))
+        self._config_wakeup_post_color_hex = normalize_post_wakeup_hex(wakeup_post_color_hex)
         self._persisted_wakeup_enabled: bool = False
         self._persisted_wakeup_paused: list[str] = []
 
@@ -461,6 +475,10 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 wakeup_pause_automations
             ),
             sunrise_color=self._config_wakeup_sunrise_color,
+            post_mode=self._config_wakeup_post_mode,
+            post_brightness_pct=self._config_wakeup_post_brightness_pct,
+            post_kelvin=self._config_wakeup_post_kelvin,
+            post_color_hex=self._config_wakeup_post_color_hex,
         )
 
         self._persisted_pv_enabled: bool = False
@@ -626,6 +644,26 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 and stored.get("last_config_wakeup_sunrise_color") == self._config_wakeup_sunrise_color
             ):
                 self.wakeup_manager.sunrise_color = stored["wakeup_sunrise_color"]
+            if (
+                isinstance(stored.get("wakeup_post_mode"), str)
+                and stored.get("last_config_wakeup_post_mode") == self._config_wakeup_post_mode
+            ):
+                self.wakeup_manager.post_mode = normalize_post_wakeup_mode(stored["wakeup_post_mode"])
+            if (
+                isinstance(stored.get("wakeup_post_brightness_pct"), int)
+                and stored.get("last_config_wakeup_post_brightness_pct") == self._config_wakeup_post_brightness_pct
+            ):
+                self.wakeup_manager.post_brightness_pct = max(1, min(100, stored["wakeup_post_brightness_pct"]))
+            if (
+                isinstance(stored.get("wakeup_post_kelvin"), int)
+                and stored.get("last_config_wakeup_post_kelvin") == self._config_wakeup_post_kelvin
+            ):
+                self.wakeup_manager.post_kelvin = max(1500, min(9000, stored["wakeup_post_kelvin"]))
+            if (
+                isinstance(stored.get("wakeup_post_color_hex"), str)
+                and stored.get("last_config_wakeup_post_color_hex") == self._config_wakeup_post_color_hex
+            ):
+                self.wakeup_manager.post_color_hex = normalize_post_wakeup_hex(stored["wakeup_post_color_hex"])
             if isinstance(stored.get("pv_enabled"), bool):
                 self._persisted_pv_enabled = stored["pv_enabled"]
             if isinstance(stored.get("pv_triggered_today"), dict):
@@ -701,6 +739,14 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 "last_config_wakeup_auto_pause": self._config_wakeup_auto_pause,
                 "wakeup_sunrise_color": self.wakeup_manager.sunrise_color,
                 "last_config_wakeup_sunrise_color": self._config_wakeup_sunrise_color,
+                "wakeup_post_mode": self.wakeup_manager.post_mode,
+                "last_config_wakeup_post_mode": self._config_wakeup_post_mode,
+                "wakeup_post_brightness_pct": self.wakeup_manager.post_brightness_pct,
+                "last_config_wakeup_post_brightness_pct": self._config_wakeup_post_brightness_pct,
+                "wakeup_post_kelvin": self.wakeup_manager.post_kelvin,
+                "last_config_wakeup_post_kelvin": self._config_wakeup_post_kelvin,
+                "wakeup_post_color_hex": self.wakeup_manager.post_color_hex,
+                "last_config_wakeup_post_color_hex": self._config_wakeup_post_color_hex,
                 "pv_enabled": self.pv_manager.enabled,
                 "pv_triggered_today": dict(self.pv_manager.triggered_today),
                 "pv_active_rules": list(self.pv_manager.active_rule_ids),

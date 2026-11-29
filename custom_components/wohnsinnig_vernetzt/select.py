@@ -24,6 +24,8 @@ from .const import (
     WAKEUP_DAYS_LABELS,
     WAKEUP_MODE_LABELS,
     WAKEUP_MODE_REACH_100,
+    WAKEUP_POST_MODE_LABELS,
+    WAKEUP_POST_NONE,
     NOTIFY_NONE,
 )
 from .coordinator import WohnsinnigVernetztCoordinator
@@ -93,6 +95,7 @@ async def async_setup_entry(
             WohnsinnigVernetztWakeUpAlarmSelect(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpModeSelect(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpDaysSelect(coordinator, entry.entry_id),
+            WohnsinnigVernetztWakeUpPostModeSelect(coordinator, entry.entry_id),
         ]
     )
 
@@ -827,3 +830,44 @@ class WohnsinnigVernetztBatteryNotifyDeviceSelect(WohnsinnigVernetztEntity, Sele
         if not svc_id or svc_id == "__multi__":
             return
         await self.coordinator.async_set_battery_notify_target(svc_id)
+
+
+class WohnsinnigVernetztWakeUpPostModeSelect(WohnsinnigVernetztEntity, SelectEntity):
+    """Wählt, ob nach dem Wecken ein definierter Tageszustand (Helligkeit/Kelvin/Farbe) gesetzt wird."""
+
+    _device_section = DEVICE_SECTION_WAKEUP
+    _attr_name = "Nach-Weck-Zustand"
+    _attr_icon = "mdi:lightbulb-on-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "wakeup_post_mode")
+
+    @property
+    def options(self) -> list[str]:
+        return list(WAKEUP_POST_MODE_LABELS.values())
+
+    @property
+    def current_option(self) -> str:
+        return WAKEUP_POST_MODE_LABELS.get(
+            self.coordinator.wakeup_manager.post_mode,
+            WAKEUP_POST_MODE_LABELS[WAKEUP_POST_NONE],
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        wm = self.coordinator.wakeup_manager
+        return {
+            "nach_weck_zustand": wm.describe_post_wakeup_state(),
+            "helligkeit_prozent": wm.post_brightness_pct,
+            "farbtemperatur_k": wm.post_kelvin,
+            "farbe_hex": wm.post_color_hex,
+        }
+
+    async def async_select_option(self, option: str) -> None:
+        for mode_key, label in WAKEUP_POST_MODE_LABELS.items():
+            if label == option:
+                await self.coordinator.wakeup_manager.async_set_post_mode(mode_key)
+                return

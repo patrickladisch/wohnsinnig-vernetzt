@@ -1,7 +1,7 @@
 """Konstanten für Wohnsinnig vernetzt."""
 
 DOMAIN = "wohnsinnig_vernetzt"
-VERSION = "2.10.5"
+VERSION = "2.11.0"
 
 DEFAULT_RSS_URL = "https://anchor.fm/s/111a8abd0/podcast/rss"
 DEFAULT_BLUEPRINTS_URL = "https://www.wohnsinnigvernetzt.de/"
@@ -211,3 +211,23 @@ CONF_PRESENCE_SENSORS = "presence_sensors"
 EVENT_PRESENCE_SENSOR_CHANGED = f"{DOMAIN}_presence_sensor_changed"
 
 SERVICE_EVALUATE_PRESENCE_SENSORS = "evaluate_presence_sensors"
+
+# Nach-Weck-Zustand (Tageslicht / definierter Zustand nach 100 % des Wake-Up Lights)
+WAKEUP_POST_NONE = "keep"
+WAKEUP_POST_CUSTOM = "custom"
+WAKEUP_POST_MODE_LABELS = {
+    WAKEUP_POST_NONE: "Unverändert lassen (100 % / Auto-Aus)",
+    WAKEUP_POST_CUSTOM: "Definierter Zustand (Helligkeit / Kelvin / Farbe)",
+}
+
+DEFAULT_WAKEUP_POST_MODE = WAKEUP_POST_NONE
+DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT = 80
+DEFAULT_WAKEUP_POST_KELVIN = 4000
+DEFAULT_WAKEUP_POST_COLOR_HEX = ""
+
+CONF_WAKEUP_POST_MODE = "wakeup_post_mode"
+CONF_WAKEUP_POST_BRIGHTNESS_PCT = "wakeup_post_brightness_pct"
+CONF_WAKEUP_POST_KELVIN = "wakeup_post_kelvin"
+CONF_WAKEUP_POST_COLOR_HEX = "wakeup_post_color_hex"
+
+EVENT_WAKEUP_POST_APPLIED = f"{DOMAIN}_wakeup_post_applied"

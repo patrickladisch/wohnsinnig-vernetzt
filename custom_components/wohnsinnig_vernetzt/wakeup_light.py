@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime, time, timedelta, timezone
 import logging
 from pathlib import Path
+import re
 from typing import Any
 
 import yaml
@@ -26,13 +27,20 @@ from .const import (
     DEFAULT_WAKEUP_DAYS,
     DEFAULT_WAKEUP_DURATION,
     DEFAULT_WAKEUP_MODE,
+    DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+    DEFAULT_WAKEUP_POST_COLOR_HEX,
+    DEFAULT_WAKEUP_POST_KELVIN,
+    DEFAULT_WAKEUP_POST_MODE,
     DEFAULT_WAKEUP_SUNRISE_COLOR,
     DEFAULT_WAKEUP_TIME,
     DOMAIN,
     EVENT_WAKEUP_AUTO_OFF,
     EVENT_WAKEUP_CANCELLED,
     EVENT_WAKEUP_COMPLETED,
+    EVENT_WAKEUP_POST_APPLIED,
     EVENT_WAKEUP_STARTED,
+    WAKEUP_POST_CUSTOM,
+    WAKEUP_POST_NONE,
     WAKEUP_ALARM_MANUAL,
     WAKEUP_DAYS_DAILY,
     WAKEUP_DAYS_WEEKEND,
@@ -79,6 +87,34 @@ def _ignore_tag(loader: yaml.SafeLoader, suffix: str, node: yaml.Node) -> Any:
 
 
 _SafeYamlLoader.add_multi_constructor("!", _ignore_tag)
+
+
+def parse_hex_rgb(raw_hex: object) -> tuple[int, int, int] | None:
+    """Parst einen Hex-Farbstring (#RRGGBB oder RRGGBB) zu (R, G, B) oder None."""
+    if not raw_hex:
+        return None
+    s = str(raw_hex).strip()
+    if s.startswith("#"):
+        s = s[1:]
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", s):
+        return None
+    return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+
+
+def normalize_post_wakeup_mode(raw: object) -> str:
+    val = str(raw or "").strip().lower()
+    if val in (WAKEUP_POST_NONE, WAKEUP_POST_CUSTOM):
+        return val
+    return DEFAULT_WAKEUP_POST_NONE
+
+
+def normalize_post_wakeup_hex(raw: object) -> str:
+    rgb = parse_hex_rgb(raw)
+    if rgb is None:
+        return ""
+    return f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
 
 
 def _local_now() -> datetime:
@@ -579,6 +615,10 @@ class WakeUpLightManager:
         wakeup_time: str = DEFAULT_WAKEUP_TIME,
         duration_minutes: int = DEFAULT_WAKEUP_DURATION,
         auto_off_minutes: int = DEFAULT_WAKEUP_AUTO_OFF_MINUTES,
+        post_mode: str = DEFAULT_WAKEUP_POST_MODE,
+        post_brightness_pct: int = DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
+        post_kelvin: int = DEFAULT_WAKEUP_POST_KELVIN,
+        post_color_hex: str = DEFAULT_WAKEUP_POST_COLOR_HEX,
         weekdays: str = DEFAULT_WAKEUP_DAYS,
         auto_pause: bool = DEFAULT_WAKEUP_AUTO_PAUSE,
         manual_pause_automations: list[str] | None = None,
@@ -598,6 +638,18 @@ class WakeUpLightManager:
         self.wakeup_time: str = parse_wakeup_time(wakeup_time).strftime("%H:%M")
         self.duration_minutes: int = max(1, min(120, int(duration_minutes or DEFAULT_WAKEUP_DURATION)))
         self.auto_off_minutes: int = max(0, min(180, int(auto_off_minutes or 0)))
+        self.post_mode: str = normalize_post_wakeup_mode(post_mode)
+        try:
+            b_val = int(round(float(post_brightness_pct)))
+        except (TypeError, ValueError):
+            b_val = DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT
+        self.post_brightness_pct: int = max(1, min(100, b_val))
+        try:
+            k_val = int(round(float(post_kelvin)))
+        except (TypeError, ValueError):
+            k_val = DEFAULT_WAKEUP_POST_KELVIN
+        self.post_kelvin: int = max(1500, min(9000, k_val))
+        self.post_color_hex: str = normalize_post_wakeup_hex(post_color_hex)
         self.weekdays: str = (
             weekdays
             if weekdays in (WAKEUP_DAYS_DAILY, WAKEUP_DAYS_WORKDAYS, WAKEUP_DAYS_WEEKEND)
@@ -893,6 +945,109 @@ class WakeUpLightManager:
         await self._persist()
         self._on_update()
 
+    async def async_set_post_mode(self, mode: str) -> None:
+        self.post_mode = normalize_post_wakeup_mode(mode)
+        await self._persist()
+        self._on_update()
+
+    async def async_set_post_brightness_pct(self, pct: int) -> None:
+        self.post_brightness_pct = max(1, min(100, int(round(float(pct)))))
+        await self._persist()
+        self._on_update()
+
+    async def async_set_post_kelvin(self, kelvin: int) -> None:
+        self.post_kelvin = max(1500, min(9000, int(round(float(kelvin)))))
+        await self._persist()
+        self._on_update()
+
+    async def async_set_post_color_hex(self, hex_str: str) -> None:
+        self.post_color_hex = normalize_post_wakeup_hex(hex_str)
+        await self._persist()
+        self._on_update()
+
+    def describe_post_wakeup_state(self) -> str:
+        """Kurze lesbare Beschreibung des Nach-Weck-Zustands."""
+        if self.post_mode != WAKEUP_POST_CUSTOM:
+            return "Aus"
+        parts = [f"{self.post_brightness_pct} %"]
+        rgb = parse_hex_rgb(self.post_color_hex)
+        if rgb is not None:
+            parts.append(f"Farbe {self.post_color_hex}")
+        elif self.post_kelvin:
+            parts.append(f"{self.post_kelvin} K")
+        return ", ".join(parts)
+
+    async def _async_apply_post_wakeup_state(self) -> None:
+        """Setzt die Lampen nach dem Wecken auf den definierten Tages-/Nach-Weck-Zustand."""
+        if self.post_mode != WAKEUP_POST_CUSTOM or not self.entities:
+            return
+
+        target_brightness = max(1, min(255, int(round((self.post_brightness_pct / 100.0) * 255))))
+        rgb = parse_hex_rgb(self.post_color_hex)
+
+        for eid in self.entities:
+            st = self.hass.states.get(eid)
+            attrs = (st.attributes or {}) if st is not None else {}
+            supported_modes = set(attrs.get("supported_color_modes") or [])
+
+            if supported_modes == {"onoff"}:
+                try:
+                    await self.hass.services.async_call(
+                        "light", "turn_on", {"entity_id": eid}, blocking=False
+                    )
+                except Exception as err:
+                    _LOGGER.warning("Wake-Up Light Nach-Zustand %s Fehler: %s", eid, err)
+                continue
+
+            svc_data: dict[str, Any] = {
+                "entity_id": eid,
+                "brightness": target_brightness,
+                "transition": 3,
+            }
+
+            if rgb is not None:
+                supports_rgb = bool(
+                    {"rgb", "rgbw", "rgbww", "hs", "xy"} & supported_modes
+                ) or not supported_modes
+                if supports_rgb:
+                    svc_data["rgb_color"] = [rgb[0], rgb[1], rgb[2]]
+                else:
+                    min_k = attrs.get("min_color_temp_kelvin")
+                    max_k = attrs.get("max_color_temp_kelvin")
+                    k = self.post_kelvin
+                    if isinstance(min_k, (int, float)) and isinstance(max_k, (int, float)):
+                        k = max(int(min_k), min(int(max_k), k))
+                    svc_data["color_temp_kelvin"] = k
+            elif self.post_kelvin:
+                supports_kelvin = "color_temp" in supported_modes or (
+                    attrs.get("min_color_temp_kelvin") is not None
+                    and attrs.get("max_color_temp_kelvin") is not None
+                )
+                if supports_kelvin:
+                    min_k = attrs.get("min_color_temp_kelvin")
+                    max_k = attrs.get("max_color_temp_kelvin")
+                    k = self.post_kelvin
+                    if isinstance(min_k, (int, float)) and isinstance(max_k, (int, float)):
+                        k = max(int(min_k), min(int(max_k), k))
+                    svc_data["color_temp_kelvin"] = k
+
+            try:
+                await self.hass.services.async_call(
+                    "light", "turn_on", svc_data, blocking=False
+                )
+            except Exception as err:
+                _LOGGER.warning("Wake-Up Light Nach-Zustand %s Fehler: %s", eid, err)
+
+        self.hass.bus.async_fire(
+            EVENT_WAKEUP_POST_APPLIED,
+            {
+                "entities": list(self.entities),
+                "brightness_pct": self.post_brightness_pct,
+                "kelvin": self.post_kelvin,
+                "color_hex": self.post_color_hex,
+            },
+        )
+
     async def _async_detect_lamp_automations(self) -> list[str]:
         """Ermittelt alle Automationen, die ausgewählte Lampen (Entity/Device/Area) steuern."""
         if not self.auto_pause or not self.entities:
@@ -1139,10 +1294,20 @@ class WakeUpLightManager:
             self.progress_percent = 100
             self.current_brightness_percent = 100
             self.remaining_minutes = 0
+
+            post_applied_desc = ""
+            if self.post_mode == WAKEUP_POST_CUSTOM:
+                await asyncio.sleep(1)
+                await self._async_apply_post_wakeup_state()
+                post_applied_desc = self.describe_post_wakeup_state()
+                self.current_brightness_percent = self.post_brightness_pct
+
             if auto_off_minutes > 0:
                 self._schedule_auto_off(auto_off_minutes)
                 off_hhmm = self.auto_off_at_dt.strftime("%H:%M") if self.auto_off_at_dt else ""
                 self.last_run_info = f"100 % erreicht – Auto-Aus um {off_hhmm}"
+            elif post_applied_desc:
+                self.last_run_info = f"Nach-Zustand ({post_applied_desc}) um {_local_now().strftime('%H:%M')}"
             else:
                 self.last_run_info = f"Abgeschlossen um {_local_now().strftime('%H:%M')}"
 
@@ -1319,6 +1484,11 @@ class WakeUpLightManager:
             "weekdays": self.weekdays,
             "auto_pause": self.auto_pause,
             "sunrise_color": self.sunrise_color,
+            "post_mode": self.post_mode,
+            "post_brightness_pct": self.post_brightness_pct,
+            "post_kelvin": self.post_kelvin,
+            "post_color_hex": self.post_color_hex,
+            "post_summary": self.describe_post_wakeup_state(),
             "start_hhmm": start_str,
             "end_hhmm": end_str,
             "next_start": next_start_full,

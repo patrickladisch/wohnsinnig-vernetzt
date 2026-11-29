@@ -26,6 +26,8 @@ async def async_setup_entry(
             WohnsinnigVernetztSilentHoursNumber(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpDurationNumber(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpAutoOffNumber(coordinator, entry.entry_id),
+            WohnsinnigVernetztWakeUpPostBrightnessNumber(coordinator, entry.entry_id),
+            WohnsinnigVernetztWakeUpPostKelvinNumber(coordinator, entry.entry_id),
         ]
     )
 
@@ -134,3 +136,57 @@ class WohnsinnigVernetztWakeUpAutoOffNumber(WohnsinnigVernetztEntity, NumberEnti
         await self.coordinator.wakeup_manager.async_set_auto_off_minutes(
             int(round(value))
         )
+
+
+class WohnsinnigVernetztWakeUpPostBrightnessNumber(WohnsinnigVernetztEntity, NumberEntity):
+    """Ziel-Helligkeit in % nach abgeschlossenem Wake-Up Light (z. B. 80 %)."""
+
+    _device_section = DEVICE_SECTION_WAKEUP
+    _attr_name = "Nach-Weck-Helligkeit"
+    _attr_icon = "mdi:brightness-6"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 1
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_mode = NumberMode.BOX
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "wakeup_post_brightness_pct")
+
+    @property
+    def native_value(self) -> float:
+        return float(self.coordinator.wakeup_manager.post_brightness_pct)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.wakeup_manager.async_set_post_brightness_pct(
+            int(round(value))
+        )
+
+
+class WohnsinnigVernetztWakeUpPostKelvinNumber(WohnsinnigVernetztEntity, NumberEntity):
+    """Ziel-Farbtemperatur in Kelvin nach abgeschlossenem Wake-Up Light (z. B. 4000 K)."""
+
+    _device_section = DEVICE_SECTION_WAKEUP
+    _attr_name = "Nach-Weck-Farbtemperatur"
+    _attr_icon = "mdi:thermometer"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 1500
+    _attr_native_max_value = 9000
+    _attr_native_step = 50
+    _attr_native_unit_of_measurement = "K"
+    _attr_mode = NumberMode.BOX
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "wakeup_post_kelvin")
+
+    @property
+    def native_value(self) -> float:
+        return float(self.coordinator.wakeup_manager.post_kelvin)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.wakeup_manager.async_set_post_kelvin(int(round(value)))
