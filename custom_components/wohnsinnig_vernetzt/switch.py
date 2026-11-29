@@ -112,6 +112,7 @@ class WohnsinnigVernetztBatteryPushSwitch(WohnsinnigVernetztEntity, SwitchEntity
     @property
     def extra_state_attributes(self) -> dict:
         return {
+            "push_geraete": self.coordinator.get_effective_battery_notify_services(),
             "modus": self.coordinator.battery_push_mode,
             "uhrzeit": self.coordinator.battery_push_time,
             "grenze": f"< {self.coordinator.battery_threshold} %",

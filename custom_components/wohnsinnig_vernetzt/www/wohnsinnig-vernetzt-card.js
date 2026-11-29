@@ -1,4 +1,4 @@
-// Wohnsinnig vernetzt Dashboard Player & Blueprints Cards v2.10.2
+// Wohnsinnig vernetzt Dashboard Player & Blueprints Cards v2.10.4
 
 class WohnsinnigVernetztCard extends HTMLElement {
   constructor() {

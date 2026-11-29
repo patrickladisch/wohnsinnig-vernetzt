@@ -300,6 +300,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         battery_push_enabled: bool = DEFAULT_BATTERY_PUSH_ENABLED,
         battery_push_mode: str = DEFAULT_BATTERY_PUSH_MODE,
         battery_push_time: str = DEFAULT_BATTERY_PUSH_TIME,
+        battery_notify_services: list[str] | None = None,
         presence_entities: list[str] | None = None,
         presence_pause_automations: list[str] | None = None,
         presence_auto_pause_motion: bool = DEFAULT_PRESENCE_AUTO_PAUSE_MOTION,
@@ -360,6 +361,16 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
 
         self._config_notify_services = list(notify_services)
         self.notify_services = list(notify_services)
+        self._config_battery_notify_services: list[str] | None = (
+            normalize_notify_services(battery_notify_services)
+            if battery_notify_services is not None
+            else None
+        )
+        self.battery_notify_services: list[str] | None = (
+            list(self._config_battery_notify_services)
+            if self._config_battery_notify_services is not None
+            else None
+        )
 
         self._store: Store[dict] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._seen_guids: set[str] | None = None
@@ -510,6 +521,19 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 self.notify_services = [str(s) for s in stored["notify_services"] if s]
 
             if (
+                "battery_notify_services" in stored
+                and stored.get("last_config_battery_notify_services")
+                == self._config_battery_notify_services
+            ):
+                raw_bat_notify = stored.get("battery_notify_services")
+                if raw_bat_notify is None:
+                    self.battery_notify_services = None
+                elif isinstance(raw_bat_notify, list):
+                    self.battery_notify_services = [
+                        str(s) for s in raw_bat_notify if s
+                    ]
+
+            if (
                 isinstance(stored.get("battery_threshold"), int)
                 and stored.get("last_config_battery_threshold") == self._config_battery_threshold
             ):
@@ -631,6 +655,16 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 "target_entity": self.target_entity,
                 "notify_services": list(self.notify_services),
                 "last_config_notify_services": list(self._config_notify_services),
+                "battery_notify_services": (
+                    list(self.battery_notify_services)
+                    if self.battery_notify_services is not None
+                    else None
+                ),
+                "last_config_battery_notify_services": (
+                    list(self._config_battery_notify_services)
+                    if self._config_battery_notify_services is not None
+                    else None
+                ),
                 "battery_threshold": self.battery_threshold,
                 "last_config_battery_threshold": self._config_battery_threshold,
                 "battery_excluded_devices": list(self.battery_excluded_devices),
@@ -886,6 +920,21 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         await self._async_save_state()
         self.async_update_listeners()
 
+    def get_effective_battery_notify_services(self) -> list[str]:
+        """Liefert die aktiven Push-Ziele für den Batterie-Check (Fallback: globales Push-Gerät)."""
+        if self.battery_notify_services is not None:
+            return list(self.battery_notify_services)
+        return list(self.notify_services)
+
+    async def async_set_battery_notify_target(self, service_id: str) -> None:
+        """Speichert das ausgewählte Push-Gerät gezielt für den Batterie-Check persistent."""
+        if not service_id or service_id == NOTIFY_NONE:
+            self.battery_notify_services = []
+        else:
+            self.battery_notify_services = [service_id]
+        await self._async_save_state()
+        self.async_update_listeners()
+
     async def async_set_target_entity(self, target_entity: str) -> None:
         """Speichert das ausgewählte Wiedergabe-Gerät."""
         self.target_entity = target_entity or BROWSER_TARGET
@@ -1022,7 +1071,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
 
         sent_devices: list[dict] = []
         if should_send:
-            services = self._resolve_active_notify_services()
+            services = self._resolve_active_battery_notify_services()
             if services:
                 threshold = result.get("battery_threshold", self.battery_threshold)
                 if len(pending) == 1:
@@ -1804,9 +1853,9 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
 
         await self._async_save_state()
 
-    def _resolve_active_notify_services(self) -> list[str]:
+    def _resolve_notify_list(self, raw_services: list[str]) -> list[str]:
         resolved: list[str] = []
-        for svc in self.notify_services:
+        for svc in raw_services:
             if not svc or svc == NOTIFY_NONE:
                 continue
             if svc == NOTIFY_ALL_MOBILE_APPS:
@@ -1816,6 +1865,12 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             elif svc not in resolved:
                 resolved.append(svc)
         return resolved
+
+    def _resolve_active_notify_services(self) -> list[str]:
+        return self._resolve_notify_list(self.notify_services)
+
+    def _resolve_active_battery_notify_services(self) -> list[str]:
+        return self._resolve_notify_list(self.get_effective_battery_notify_services())
 
     async def async_send_notification(
         self,
@@ -1934,3 +1989,62 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             else {"title": "Test-Folge", "duration": "00:42", "pub_date": ""}
         )
         await self.async_send_notification(ep, is_test=True)
+
+    async def async_send_test_battery_push(self) -> None:
+        """Sendet sofort einen Test-Batterie-Push an das gewählte Batterie-Push-Zielgerät."""
+        result = run_battery_check(
+            self.hass,
+            battery_threshold=self.battery_threshold,
+            excluded_keys=self.battery_excluded_devices,
+        )
+        threshold = result.get("battery_threshold", self.battery_threshold)
+        low_devices = result.get("devices", [])
+
+        services = self._resolve_active_battery_notify_services()
+        fallback_used = False
+        if not services:
+            services = ["persistent_notification.create"]
+            fallback_used = True
+
+        title = f"[Test] 🔋 Batterie-Check (< {threshold} %)"
+        if low_devices:
+            lines = [
+                f"• {d['name']}: {d['level_formatted']}" for d in low_devices[:12]
+            ]
+            if len(low_devices) > 12:
+                lines.append(f"• +{len(low_devices) - 12} weitere Geräte")
+            message = "\n".join(lines)
+        else:
+            message = (
+                f"Test erfolgreich! Aktuell liegen alle überwachten Batterien "
+                f"bei mindestens {threshold} %."
+            )
+
+        if fallback_used:
+            message += (
+                "\n(Hinweis: Unter Konfiguration ist aktuell kein "
+                "Batterie-Push Gerät ausgewählt.)"
+            )
+
+        for svc in services:
+            if "." in svc:
+                domain, service = svc.split(".", 1)
+            else:
+                domain, service = "notify", svc
+            payload: dict = {"title": title, "message": message}
+            if domain == "notify" and service.startswith("mobile_app_"):
+                payload["data"] = {
+                    "tag": "wohnsinnig_vernetzt_battery_low_test",
+                    "group": "wohnsinnig_vernetzt",
+                }
+            try:
+                await self.hass.services.async_call(
+                    domain, service, payload, blocking=False
+                )
+            except Exception as err:
+                _LOGGER.warning(
+                    "Test-Batterie-Push über %s.%s fehlgeschlagen: %s",
+                    domain,
+                    service,
+                    err,
+                )

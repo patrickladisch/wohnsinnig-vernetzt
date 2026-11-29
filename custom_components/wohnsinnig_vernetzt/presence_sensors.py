@@ -289,14 +289,61 @@ def get_presence_sensor_candidates(
                 }
             )
 
-        # WLAN-Kandidaten: Router-Tracker, Companion-App WiFi-Sensoren, Ping/WLAN Binary-Sensoren
-        is_wifi_sensor = dom == "sensor" and any(
-            k in low_blob for k in ("wifi", "wi_fi", "wlan", "ssid")
+        # Router-Verbindungs- / Signal- / Messwert-Sensoren ausschließen
+        is_router_wan_or_metric = any(
+            k in low_blob
+            for k in (
+                "fritz!box",
+                "fritzbox",
+                "cable_verbindung",
+                "kabelverbindung",
+                "dsl",
+                "wan",
+                "internet",
+                "signal",
+                "rssi",
+                "snr",
+                "frequency",
+                "freq",
+                "channel",
+                "kanal",
+                "bssid",
+                "mac",
+                "ip_address",
+                "link_speed",
+                "bitrate",
+                "tx_rate",
+                "rx_rate",
+                "uptime",
+                "traffic",
+                "throughput",
+                "strength",
+            )
         )
-        is_wifi_tracker = dom == "device_tracker"
-        is_wifi_binary = dom == "binary_sensor" and (
-            dc == "connectivity"
-            or any(k in low_blob for k in ("wifi", "wlan", "ping", "handy", "phone", "iphone", "galaxy"))
+
+        # WLAN-Kandidaten: nur echte SSID-/Verbindungssensoren, Gerätetracker oder Verbindungs-Binary-Sensoren
+        is_wifi_sensor = (
+            dom == "sensor"
+            and not is_router_wan_or_metric
+            and (
+                "wifi_connection" in low_id
+                or "wlan_connection" in low_id
+                or "ssid" in low_id
+                or "ssid" in low_name
+                or "wlan" in low_name
+            )
+        )
+        is_wifi_tracker = (
+            dom == "device_tracker"
+            and not any(k in low_blob for k in ("fritz!box", "fritzbox", "router", "wan", "gateway"))
+        )
+        is_wifi_binary = (
+            dom == "binary_sensor"
+            and not is_router_wan_or_metric
+            and (
+                dc == "connectivity"
+                or any(k in low_blob for k in ("wifi", "wlan", "ping", "handy", "phone", "iphone", "galaxy"))
+            )
         )
         if is_wifi_sensor or is_wifi_tracker or is_wifi_binary:
             tier = 0 if is_wifi_sensor else (1 if is_wifi_tracker else 2)
@@ -309,10 +356,21 @@ def get_presence_sensor_candidates(
                     "tier": tier,
                 }
             )
-            if is_wifi_sensor and state_val.lower() not in _WIFI_DISCONNECTED_VALUES:
-                if state_val.lower() not in seen_ssids:
-                    seen_ssids.add(state_val.lower())
-                    detected_ssids.append(state_val)
+            # Nur plausible SSID-Strings als Schnell-Chip anbieten (keine MAC-Adressen, dBm oder Zahlen)
+            cand_ssid = state_val.strip()
+            is_mac = bool(re.fullmatch(r"(?:[0-9a-f]{2}[:\-]){5}[0-9a-f]{2}", cand_ssid.lower()))
+            is_num = bool(re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", cand_ssid))
+            if (
+                is_wifi_sensor
+                and cand_ssid
+                and cand_ssid.lower() not in _WIFI_DISCONNECTED_VALUES
+                and not is_mac
+                and not is_num
+                and len(cand_ssid) <= 40
+            ):
+                if cand_ssid.lower() not in seen_ssids:
+                    seen_ssids.add(cand_ssid.lower())
+                    detected_ssids.append(cand_ssid)
 
         # Bewegungsmelder / Präsenzmelder
         if dom == "binary_sensor":

@@ -20,6 +20,7 @@ from .const import (
     CONF_BATTERY_EXCLUDED_DEVICES,
     CONF_BATTERY_PUSH_ENABLED,
     CONF_BATTERY_PUSH_MODE,
+    CONF_BATTERY_NOTIFY_SERVICES,
     CONF_BATTERY_PUSH_TIME,
     CONF_BATTERY_THRESHOLD,
     CONF_BLUEPRINTS_URL,
@@ -215,6 +216,19 @@ def _build_monitoring_schema(hass: HomeAssistant, defaults: dict) -> vol.Schema:
                 )
             )
 
+    raw_bat_notify = defaults.get(CONF_BATTERY_NOTIFY_SERVICES)
+    if raw_bat_notify is None:
+        raw_bat_notify = defaults.get(
+            CONF_NOTIFY_SERVICES,
+            defaults.get(CONF_NOTIFY_SERVICE, DEFAULT_NOTIFY_SERVICES),
+        )
+    current_bat_notify = normalize_notify_services(raw_bat_notify)
+    bat_notify_choices = [
+        selector.SelectOptionDict(value=svc_id, label=label)
+        for svc_id, label in get_notify_choices(hass, current_bat_notify)
+        if svc_id != NOTIFY_NONE
+    ]
+
     default_push_time = parse_hhmm_time(
         defaults.get(CONF_BATTERY_PUSH_TIME, DEFAULT_BATTERY_PUSH_TIME)
     ).strftime("%H:%M:%S")
@@ -246,6 +260,17 @@ def _build_monitoring_schema(hass: HomeAssistant, defaults: dict) -> vol.Schema:
                     )
                 ),
             ): bool,
+            vol.Optional(
+                CONF_BATTERY_NOTIFY_SERVICES,
+                default=current_bat_notify,
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=bat_notify_choices,
+                    multiple=True,
+                    custom_value=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Required(
                 CONF_BATTERY_PUSH_MODE,
                 default=str(
@@ -631,6 +656,9 @@ class WohnsinnigVernetztOptionsFlow(config_entries.OptionsFlow):
             current[CONF_BATTERY_PUSH_ENABLED] = coordinator.battery_push_enabled
             current[CONF_BATTERY_PUSH_MODE] = coordinator.battery_push_mode
             current[CONF_BATTERY_PUSH_TIME] = coordinator.battery_push_time
+            current[CONF_BATTERY_NOTIFY_SERVICES] = list(
+                coordinator.get_effective_battery_notify_services()
+            )
             current[CONF_PRESENCE_ENTITIES] = list(
                 coordinator.presence_manager.entities
             )
@@ -845,6 +873,9 @@ class WohnsinnigVernetztOptionsFlow(config_entries.OptionsFlow):
             merged[CONF_BATTERY_PUSH_TIME] = parse_hhmm_time(
                 merged.get(CONF_BATTERY_PUSH_TIME)
             ).strftime("%H:%M")
+            merged[CONF_BATTERY_NOTIFY_SERVICES] = normalize_notify_services(
+                merged.get(CONF_BATTERY_NOTIFY_SERVICES)
+            )
             merged[CONF_BATTERY_EXCLUDED_DEVICES] = normalize_battery_exclusions(
                 [
                     resolve_exclusion_key(self.hass, item)

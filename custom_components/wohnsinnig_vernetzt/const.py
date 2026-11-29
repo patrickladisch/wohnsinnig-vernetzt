@@ -1,7 +1,7 @@
 """Konstanten für Wohnsinnig vernetzt."""
 
 DOMAIN = "wohnsinnig_vernetzt"
-VERSION = "2.10.2"
+VERSION = "2.10.5"
 
 DEFAULT_RSS_URL = "https://anchor.fm/s/111a8abd0/podcast/rss"
 DEFAULT_BLUEPRINTS_URL = "https://www.wohnsinnigvernetzt.de/"
@@ -45,6 +45,7 @@ CONF_BATTERY_EXCLUDED_DEVICES = "battery_excluded_devices"
 CONF_BATTERY_PUSH_ENABLED = "battery_push_enabled"
 CONF_BATTERY_PUSH_MODE = "battery_push_mode"
 CONF_BATTERY_PUSH_TIME = "battery_push_time"
+CONF_BATTERY_NOTIFY_SERVICES = "battery_notify_services"
 CONF_SILENT_HOURS = "silent_hours"
 
 CONF_PRESENCE_ENTITIES = "presence_entities"

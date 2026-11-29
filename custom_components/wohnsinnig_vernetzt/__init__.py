@@ -26,6 +26,7 @@ from .const import (
     CONF_BATTERY_EXCLUDED_DEVICES,
     CONF_BATTERY_PUSH_ENABLED,
     CONF_BATTERY_PUSH_MODE,
+    CONF_BATTERY_NOTIFY_SERVICES,
     CONF_BATTERY_PUSH_TIME,
     CONF_BATTERY_THRESHOLD,
     CONF_BLUEPRINTS_URL,
@@ -884,6 +885,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         battery_push_time=str(
             config.get(CONF_BATTERY_PUSH_TIME, DEFAULT_BATTERY_PUSH_TIME)
         ),
+        battery_notify_services=config.get(CONF_BATTERY_NOTIFY_SERVICES),
         presence_entities=config.get(CONF_PRESENCE_ENTITIES),
         presence_pause_automations=config.get(CONF_PRESENCE_PAUSE_AUTOMATIONS),
         presence_auto_pause_motion=bool(

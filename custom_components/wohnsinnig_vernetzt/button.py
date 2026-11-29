@@ -53,6 +53,7 @@ async def async_setup_entry(
             WohnsinnigVernetztRefreshButton(coordinator, entry.entry_id),
             # Batterie- & Sensor-Check
             WohnsinnigVernetztBatteryCheckButton(coordinator, entry.entry_id),
+            WohnsinnigVernetztTestBatteryPushButton(coordinator, entry.entry_id),
             WohnsinnigVernetztSilentSensorsButton(coordinator, entry.entry_id),
         ]
     )
@@ -156,6 +157,23 @@ class WohnsinnigVernetztBatteryCheckButton(WohnsinnigVernetztEntity, ButtonEntit
 
     async def async_press(self) -> None:
         await self.coordinator.async_run_battery_check(notify=True)
+
+
+class WohnsinnigVernetztTestBatteryPushButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Sendet sofort einen Test-Batterie-Push an das gewählte Batterie-Push-Zielgerät."""
+
+    _device_section = DEVICE_SECTION_CHECKS
+    _attr_name = "Test-Batterie-Push senden"
+    _attr_icon = "mdi:bell-check"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "test_battery_push")
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_send_test_battery_push()
 
 
 class WohnsinnigVernetztSilentSensorsButton(WohnsinnigVernetztEntity, ButtonEntity):
