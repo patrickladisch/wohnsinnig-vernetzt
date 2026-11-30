@@ -7528,17 +7528,926 @@ window.__wvOpenMonitoringConfigDialog = function (hass) {
   dlg.open(activeHass);
 };
 
-// Doppelte Event- & State-Bridge für alle 5 Konfigurations-Dialoge (inkl. Geräte Monitoring)
-if (!window.__wvConfigBridgeV6Initialized) {
-  window.__wvConfigBridgeV6Initialized = true;
+class WohnsinnigVernetztHomeDailyCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = { title: "Heim & Alltag" };
+    this._busy = false;
+    this._errorMsg = "";
+    this._lastKey = null;
+  }
+
+  static getStubConfig() {
+    return { title: "Heim & Alltag" };
+  }
+
+  connectedCallback() {
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    this._render();
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "Heim & Alltag",
+      ...(config || {}),
+    };
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    this._render();
+  }
+
+  _findSensor(hass) {
+    if (!hass || !hass.states) return null;
+    return (
+      hass.states["sensor.wohnsinnig_vernetzt_heim_alltag_lichtsignal_status"] ||
+      Object.values(hass.states).find(
+        (s) =>
+          s.entity_id.startsWith("sensor.wohnsinnig_vernetzt") &&
+          s.attributes &&
+          "vorlagen" in s.attributes &&
+          "standard_blinks" in s.attributes
+      )
+    );
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    const sen = this._findSensor(hass);
+    const attrs = sen?.attributes || {};
+    const presets = Array.isArray(attrs.vorlagen) ? attrs.vorlagen : [];
+    const key = [
+      sen ? sen.state : "",
+      attrs.laeuft ?? "",
+      attrs.letztes_signal ?? "",
+      attrs.standard_farbe ?? "",
+      attrs.standard_blinks ?? "",
+      presets.map((p) => `${p.id}:${p.name}:${p.color}:${p.blinks}`).join(";"),
+    ].join("|");
+    if (key !== this._lastKey) {
+      this._lastKey = key;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return 3;
+  }
+
+  async _fireSignal(payload, ev) {
+    if (ev) ev.stopPropagation();
+    if (!this._hass || this._busy) return;
+    this._busy = true;
+    this._errorMsg = "";
+    this._render();
+    try {
+      await this._hass.callApi("POST", "wohnsinnig_vernetzt/home_daily_trigger", payload || {});
+    } catch (err) {
+      this._errorMsg = err?.body?.error || err?.message || "Lichtsignal fehlgeschlagen – bitte zuerst über ⚙️ Standard-Lampen wählen.";
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _render() {
+    if (!this.shadowRoot || this.shadowRoot.innerHTML === "") return;
+    const sen = this._findSensor(this._hass);
+    const attrs = sen?.attributes || {};
+    const presets = Array.isArray(attrs.vorlagen) ? attrs.vorlagen : [];
+    const stdCount = Array.isArray(attrs.standard_entity_ids) ? attrs.standard_entity_ids.length : 0;
+
+    const titleEl = this.shadowRoot.getElementById("hd-title");
+    const subEl = this.shadowRoot.getElementById("hd-sub");
+    const gridEl = this.shadowRoot.getElementById("hd-grid");
+    const errEl = this.shadowRoot.getElementById("hd-err");
+
+    if (titleEl) titleEl.textContent = this._config.title || "Heim & Alltag";
+    if (subEl) {
+      subEl.textContent =
+        attrs.letztes_signal ||
+        (sen ? sen.state : "1-Klick-Lichtsignal mit Snapshot");
+    }
+
+    if (gridEl) {
+      gridEl.innerHTML = "";
+      if (presets.length) {
+        presets.forEach((p) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "hd-sig-btn";
+          btn.disabled = this._busy;
+          const dot = document.createElement("span");
+          dot.className = "hd-color-dot";
+          dot.style.background = p.color || "#007AFF";
+          const txt = document.createElement("span");
+          txt.className = "hd-sig-lbl";
+          txt.textContent = `${p.icon || "💡"} ${p.name}`;
+          const meta = document.createElement("span");
+          meta.className = "hd-sig-meta";
+          meta.textContent = `${p.blinks}×`;
+          btn.appendChild(dot);
+          btn.appendChild(txt);
+          btn.appendChild(meta);
+          btn.addEventListener("click", (ev) => this._fireSignal({ preset: p.id }, ev));
+          gridEl.appendChild(btn);
+        });
+      } else {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "hd-sig-btn full";
+        btn.disabled = this._busy || stdCount === 0;
+        const dot = document.createElement("span");
+        dot.className = "hd-color-dot";
+        dot.style.background = attrs.standard_farbe || "#007AFF";
+        const txt = document.createElement("span");
+        txt.className = "hd-sig-lbl";
+        txt.textContent =
+          stdCount > 0
+            ? `💡 Standard-Lichtsignal testen (${attrs.standard_blinks || 3}×)`
+            : "Tippe oben auf ⚙️, um Lampen & Vorlagen einzurichten";
+        btn.appendChild(dot);
+        btn.appendChild(txt);
+        btn.addEventListener("click", (ev) => this._fireSignal({ label: "Standard-Lichtsignal" }, ev));
+        gridEl.appendChild(btn);
+      }
+    }
+
+    if (errEl) {
+      errEl.textContent = this._errorMsg;
+      errEl.style.display = this._errorMsg ? "block" : "none";
+    }
+  }
+
+  _renderShell() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { padding: 14px 16px; color: var(--primary-text-color); }
+        .hd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .hd-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+        .hd-icon { width: 38px; height: 38px; border-radius: 12px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+        .hd-titles { min-width: 0; flex: 1; }
+        .hd-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .hd-sub { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .hd-cfg { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); cursor: pointer; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+        .hd-cfg:hover { border-color: var(--primary-color); }
+        .hd-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 12px; }
+        .hd-sig-btn { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 11px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+        .hd-sig-btn.full { grid-column: 1 / -1; justify-content: center; }
+        .hd-sig-btn:hover:not(:disabled) { border-color: var(--primary-color); }
+        .hd-sig-btn:disabled { opacity: 0.55; cursor: default; }
+        .hd-color-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 2px rgba(255,255,255,0.18); }
+        .hd-sig-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .hd-sig-meta { font-size: 10px; color: var(--secondary-text-color); flex-shrink: 0; }
+        .hd-err { display: none; margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-size: 12px; color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.12); }
+      </style>
+      <ha-card>
+        <div class="hd-head">
+          <div class="hd-left">
+            <div class="hd-icon">🏡</div>
+            <div class="hd-titles">
+              <div id="hd-title" class="hd-title">Heim & Alltag</div>
+              <div id="hd-sub" class="hd-sub"></div>
+            </div>
+          </div>
+          <button id="hd-cfg" class="hd-cfg" type="button" title="Heim & Alltag konfigurieren">⚙️</button>
+        </div>
+        <div id="hd-grid" class="hd-grid"></div>
+        <div id="hd-err" class="hd-err"></div>
+      </ha-card>
+    `;
+
+    this.shadowRoot.getElementById("hd-cfg").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (window.__wvOpenHomeDailyConfigDialog) {
+        window.__wvOpenHomeDailyConfigDialog(this._hass);
+      }
+    });
+  }
+}
+
+if (!customElements.get("wohnsinnig-vernetzt-home-daily-card")) {
+  customElements.define("wohnsinnig-vernetzt-home-daily-card", WohnsinnigVernetztHomeDailyCard);
+}
+if (!window.customCards.some((c) => c.type === "wohnsinnig-vernetzt-home-daily-card")) {
+  window.customCards.push({
+    type: "wohnsinnig-vernetzt-home-daily-card",
+    name: "Wohnsinnig vernetzt Heim & Alltag",
+    description: "1-Klick-Lichtsignal mit automatischem Snapshot für Klingel, Briefkasten, Mülltonne & Waschmaschine.",
+  });
+}
+
+class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._loading = true;
+    this._saving = false;
+    this._error = "";
+    this._savedMsg = "";
+    this._defaultEntities = [];
+    this._defaultColor = "#007AFF";
+    this._defaultBrightness = 100;
+    this._defaultBlinks = 3;
+    this._defaultPulseMs = 500;
+    this._presets = [];
+    this._availableLights = [];
+    this._editingIndex = null;
+    this._draft = null;
+    this._lightSearch = "";
+    this._presetLightSearch = "";
+  }
+
+  open(hass) {
+    this._hass = hass;
+    this._loading = true;
+    this._saving = false;
+    this._error = "";
+    this._savedMsg = "";
+    this._editingIndex = null;
+    this._draft = null;
+    this._lightSearch = "";
+    this._presetLightSearch = "";
+    if (this.shadowRoot.innerHTML === "") {
+      this._renderShell();
+    }
+    const nativeDlg = this.shadowRoot.getElementById("hdd-native");
+    this.style.display = "block";
+    if (nativeDlg) {
+      if (typeof nativeDlg.showModal === "function") {
+        if (!nativeDlg.open) {
+          try {
+            nativeDlg.showModal();
+          } catch (_) {
+            nativeDlg.setAttribute("open", "");
+          }
+        }
+      } else {
+        nativeDlg.setAttribute("open", "");
+      }
+    }
+    this._renderBody();
+    this._loadConfig();
+  }
+
+  close() {
+    const nativeDlg = this.shadowRoot && this.shadowRoot.getElementById("hdd-native");
+    if (nativeDlg) {
+      if (typeof nativeDlg.close === "function" && nativeDlg.open) {
+        try {
+          nativeDlg.close();
+        } catch (_) {
+          nativeDlg.removeAttribute("open");
+        }
+      } else {
+        nativeDlg.removeAttribute("open");
+      }
+    }
+    this.style.display = "none";
+  }
+
+  async _loadConfig() {
+    if (!this._hass) return;
+    try {
+      const data = await this._hass.callApi("GET", "wohnsinnig_vernetzt/home_daily_config");
+      this._defaultEntities = Array.isArray(data.light_signal_entities) ? [...data.light_signal_entities] : [];
+      this._defaultColor = data.light_signal_color || "#007AFF";
+      this._defaultBrightness = Number.isFinite(data.light_signal_brightness_pct) ? data.light_signal_brightness_pct : 100;
+      this._defaultBlinks = Number.isFinite(data.light_signal_blinks) ? data.light_signal_blinks : 3;
+      this._defaultPulseMs = Number.isFinite(data.light_signal_pulse_ms) ? data.light_signal_pulse_ms : 500;
+      this._presets = Array.isArray(data.light_signal_presets)
+        ? data.light_signal_presets.map((p) => ({ ...p, entity_ids: [...(p.entity_ids || [])] }))
+        : [];
+      this._availableLights = Array.isArray(data.available_lights) ? data.available_lights : [];
+      this._loading = false;
+      this._error = "";
+      this._renderBody();
+    } catch (err) {
+      this._loading = false;
+      this._error = err?.body?.error || err?.message || "Heim & Alltag konnte nicht geladen werden.";
+      this._renderBody();
+    }
+  }
+
+  async _saveConfig() {
+    if (!this._hass || this._saving) return;
+    if (this._editingIndex !== null && this._draft) {
+      if (!this._commitDraft()) return;
+    }
+    this._saving = true;
+    this._error = "";
+    this._savedMsg = "";
+    this._updateFooter();
+
+    try {
+      await this._hass.callApi("POST", "wohnsinnig_vernetzt/home_daily_config", {
+        light_signal_entities: this._defaultEntities,
+        light_signal_color: this._defaultColor,
+        light_signal_brightness_pct: this._defaultBrightness,
+        light_signal_blinks: this._defaultBlinks,
+        light_signal_pulse_ms: this._defaultPulseMs,
+        light_signal_presets: this._presets,
+      });
+      this._saving = false;
+      this._savedMsg = "Gespeichert! Lichtsignal & Vorlagen sind sofort einsatzbereit…";
+      this._updateFooter();
+      setTimeout(() => this.close(), 850);
+    } catch (err) {
+      this._saving = false;
+      this._error = err?.body?.error || err?.message || "Speichern fehlgeschlagen.";
+      this._updateFooter();
+    }
+  }
+
+  async _testSignal(payload) {
+    if (!this._hass) return;
+    this._error = "";
+    this._savedMsg = "";
+    try {
+      await this._hass.callApi("POST", "wohnsinnig_vernetzt/home_daily_trigger", payload);
+      this._savedMsg = "Lichtsignal wurde ausgeführt & vorheriger Zustand wiederhergestellt!";
+      this._updateFooter();
+    } catch (err) {
+      this._error = err?.body?.error || err?.message || "Bitte wähle zuerst mindestens eine Lampe aus.";
+      this._updateFooter();
+    }
+  }
+
+  _startNewPreset(template) {
+    const map = {
+      klingel: { name: "Klingel", icon: "🔔", color: "#007AFF", blinks: 3, brightness_pct: 100, pulse_ms: 450 },
+      briefkasten: { name: "Briefkasten", icon: "📬", color: "#FFCC00", blinks: 2, brightness_pct: 100, pulse_ms: 550 },
+      muell: { name: "Mülltonne", icon: "🗑️", color: "#FF9500", blinks: 4, brightness_pct: 100, pulse_ms: 500 },
+      waschmaschine: { name: "Waschmaschine fertig", icon: "🧺", color: "#34C759", blinks: 3, brightness_pct: 100, pulse_ms: 500 },
+    };
+    const tpl = map[template] || { name: "Neues Signal", icon: "💡", color: "#AF52DE", blinks: 3, brightness_pct: 100, pulse_ms: 500 };
+    this._editingIndex = -1;
+    this._draft = {
+      id: `sig_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      ...tpl,
+      entity_ids: [],
+    };
+    this._presetLightSearch = "";
+    this._error = "";
+    this._renderBody();
+  }
+
+  _startEditPreset(idx) {
+    if (idx < 0 || idx >= this._presets.length) return;
+    const p = this._presets[idx];
+    this._editingIndex = idx;
+    this._draft = { ...p, entity_ids: [...(p.entity_ids || [])] };
+    this._presetLightSearch = "";
+    this._error = "";
+    this._renderBody();
+  }
+
+  _commitDraft() {
+    if (!this._draft) return true;
+    if (!this._draft.name || !this._draft.name.trim()) {
+      this._error = "Bitte einen Namen für die Vorlage eingeben.";
+      this._updateFooter();
+      return false;
+    }
+    const clean = { ...this._draft, name: this._draft.name.trim() };
+    if (this._editingIndex === -1) {
+      this._presets.push(clean);
+    } else if (this._editingIndex >= 0 && this._editingIndex < this._presets.length) {
+      this._presets[this._editingIndex] = clean;
+    }
+    this._editingIndex = null;
+    this._draft = null;
+    this._error = "";
+    this._renderBody();
+    return true;
+  }
+
+  _renderPicker(listElId, countElId, selectedArr, queryStr, onToggle) {
+    const wrap = this.shadowRoot.getElementById(listElId);
+    const cnt = this.shadowRoot.getElementById(countElId);
+    const selSet = new Set(selectedArr || []);
+    if (cnt) cnt.textContent = `${selSet.size} gewählt`;
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    const q = (queryStr || "").trim().toLowerCase();
+    const sorted = [...this._availableLights].sort((a, b) => {
+      const as = selSet.has(a.entity_id) ? 0 : 1;
+      const bs = selSet.has(b.entity_id) ? 0 : 1;
+      if (as !== bs) return as - bs;
+      return a.tier - b.tier || a.name.localeCompare(b.name, "de");
+    });
+    const filtered = sorted.filter(
+      (i) => !q || i.name.toLowerCase().includes(q) || i.entity_id.toLowerCase().includes(q)
+    );
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.textContent = "Keine passende Lampe oder Steckdose gefunden.";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    filtered.slice(0, 70).forEach((item) => {
+      const checked = selSet.has(item.entity_id);
+      const row = document.createElement("label");
+      row.className = `pick-row ${checked ? "selected" : ""}`;
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checked;
+      cb.addEventListener("change", () => onToggle(item.entity_id, cb.checked));
+
+      const ic = document.createElement("span");
+      ic.textContent = item.domain === "light" ? (item.supports_rgb ? "🌈" : "💡") : "🔌";
+
+      const txt = document.createElement("div");
+      txt.className = "pick-txt";
+      const n = document.createElement("div");
+      n.className = "pick-name";
+      n.textContent = item.name;
+      const sub = document.createElement("div");
+      sub.className = "pick-sub";
+      sub.textContent = item.entity_id;
+      txt.appendChild(n);
+      txt.appendChild(sub);
+
+      row.appendChild(cb);
+      row.appendChild(ic);
+      row.appendChild(txt);
+      wrap.appendChild(row);
+    });
+  }
+
+  _renderPresetsList() {
+    const wrap = this.shadowRoot.getElementById("hdd-presets-list");
+    const cnt = this.shadowRoot.getElementById("hdd-presets-cnt");
+    if (cnt) cnt.textContent = `${this._presets.length} Vorlagen`;
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    if (!this._presets.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.textContent = "Optional: Lege benannte Vorlagen (z. B. 🔔 Klingel, 📬 Briefkasten) an – oder rufe direkt wohnsinnig_vernetzt.licht_signal in deinen Automationen auf.";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    this._presets.forEach((p, idx) => {
+      const card = document.createElement("div");
+      card.className = "preset-card";
+
+      const dot = document.createElement("span");
+      dot.className = "c-dot";
+      dot.style.background = p.color || "#007AFF";
+
+      const info = document.createElement("div");
+      info.className = "p-info";
+      const title = document.createElement("div");
+      title.className = "p-name";
+      title.textContent = `${p.icon || "💡"} ${p.name}`;
+      const meta = document.createElement("div");
+      meta.className = "p-meta";
+      const targetInfo = p.entity_ids?.length ? `${p.entity_ids.length} eigene Lampen` : "Standard-Lampen";
+      meta.textContent = `${p.blinks}× • ${p.brightness_pct} % • ${p.pulse_ms} ms • ${targetInfo}`;
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const ctrls = document.createElement("div");
+      ctrls.className = "p-ctrls";
+
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "icon-btn";
+      playBtn.title = "Vorlage jetzt testen";
+      playBtn.textContent = "▶";
+      playBtn.addEventListener("click", () =>
+        this._testSignal({
+          entity_ids: p.entity_ids?.length ? p.entity_ids : this._defaultEntities,
+          color: p.color,
+          brightness_pct: p.brightness_pct,
+          blinks: p.blinks,
+          pulse_ms: p.pulse_ms,
+          label: p.name,
+        })
+      );
+
+      const edBtn = document.createElement("button");
+      edBtn.type = "button";
+      edBtn.className = "icon-btn";
+      edBtn.title = "Bearbeiten";
+      edBtn.textContent = "✏️";
+      edBtn.addEventListener("click", () => this._startEditPreset(idx));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "icon-btn danger";
+      delBtn.title = "Löschen";
+      delBtn.textContent = "🗑️";
+      delBtn.addEventListener("click", () => {
+        this._presets.splice(idx, 1);
+        this._renderPresetsList();
+      });
+
+      ctrls.appendChild(playBtn);
+      ctrls.appendChild(edBtn);
+      ctrls.appendChild(delBtn);
+
+      card.appendChild(dot);
+      card.appendChild(info);
+      card.appendChild(ctrls);
+      wrap.appendChild(card);
+    });
+  }
+
+  _renderEditor() {
+    const d = this._draft;
+    if (!d) return;
+    this.shadowRoot.getElementById("hdd-p-name").value = d.name || "";
+    this.shadowRoot.getElementById("hdd-p-icon").value = d.icon || "💡";
+    this.shadowRoot.getElementById("hdd-p-color").value = d.color || "#007AFF";
+    this.shadowRoot.getElementById("hdd-p-bri").value = String(d.brightness_pct ?? 100);
+    this.shadowRoot.getElementById("hdd-p-blinks").value = String(d.blinks ?? 3);
+    this.shadowRoot.getElementById("hdd-p-pulse").value = String(d.pulse_ms ?? 500);
+    this.shadowRoot.getElementById("hdd-p-search").value = this._presetLightSearch;
+
+    this._renderPicker(
+      "hdd-p-lights",
+      "hdd-p-lcnt",
+      d.entity_ids,
+      this._presetLightSearch,
+      (eid, checked) => {
+        const set = new Set(d.entity_ids || []);
+        if (checked) set.add(eid);
+        else set.delete(eid);
+        d.entity_ids = Array.from(set);
+        this._renderEditor();
+      }
+    );
+  }
+
+  _renderBody() {
+    const loadingEl = this.shadowRoot.getElementById("hdd-loading");
+    const mainEl = this.shadowRoot.getElementById("hdd-main");
+    const edEl = this.shadowRoot.getElementById("hdd-editor");
+
+    if (loadingEl) loadingEl.style.display = this._loading ? "block" : "none";
+    if (!this._loading) {
+      const isEditing = this._editingIndex !== null && this._draft !== null;
+      if (mainEl) mainEl.style.display = isEditing ? "none" : "block";
+      if (edEl) edEl.style.display = isEditing ? "block" : "none";
+      if (isEditing) {
+        this._renderEditor();
+      } else {
+        this.shadowRoot.getElementById("hdd-def-color").value = this._defaultColor;
+        this.shadowRoot.getElementById("hdd-def-bri").value = String(this._defaultBrightness);
+        this.shadowRoot.getElementById("hdd-def-blinks").value = String(this._defaultBlinks);
+        this.shadowRoot.getElementById("hdd-def-pulse").value = String(this._defaultPulseMs);
+        this._renderPicker(
+          "hdd-def-lights",
+          "hdd-def-lcnt",
+          this._defaultEntities,
+          this._lightSearch,
+          (eid, checked) => {
+            const set = new Set(this._defaultEntities || []);
+            if (checked) set.add(eid);
+            else set.delete(eid);
+            this._defaultEntities = Array.from(set);
+            this._renderBody();
+          }
+        );
+        this._renderPresetsList();
+      }
+    }
+    this._updateFooter();
+  }
+
+  _updateFooter() {
+    const statusEl = this.shadowRoot.getElementById("hdd-status");
+    const saveBtn = this.shadowRoot.getElementById("hdd-save");
+    if (statusEl) {
+      if (this._error) {
+        statusEl.textContent = this._error;
+        statusEl.className = "dlg-status error";
+        statusEl.style.display = "block";
+      } else if (this._savedMsg) {
+        statusEl.textContent = this._savedMsg;
+        statusEl.className = "dlg-status ok";
+        statusEl.style.display = "block";
+      } else {
+        statusEl.style.display = "none";
+      }
+    }
+    if (saveBtn) {
+      saveBtn.disabled = this._loading || this._saving;
+      saveBtn.textContent = this._saving
+        ? "Speichert…"
+        : this._editingIndex !== null
+        ? "Übernehmen & Speichern"
+        : "Speichern";
+    }
+  }
+
+  _renderShell() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: none; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+        dialog#hdd-native { padding: 0; border: none; background: transparent; max-width: min(580px, calc(100vw - 24px)); width: 100%; max-height: 90vh; overflow: visible; color: var(--primary-text-color, #e1e1e1); }
+        dialog#hdd-native::backdrop { background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(3px); }
+        .modal { width: 100%; max-height: 90vh; background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color, #e1e1e1); border-radius: 18px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55); border: 1px solid var(--divider-color, rgba(255,255,255,0.12)); display: flex; flex-direction: column; overflow: hidden; }
+        .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 20px; border-bottom: 1px solid var(--divider-color); }
+        .modal-title { font-size: 16px; font-weight: 700; }
+        .close-btn { background: var(--secondary-background-color); border: none; color: var(--secondary-text-color); font-size: 15px; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .modal-body { padding: 14px 20px; overflow-y: auto; flex: 1; }
+        .dlg-loading { text-align: center; padding: 30px 8px; color: var(--secondary-text-color); font-size: 13px; }
+        .box { padding: 11px 12px; border-radius: 13px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); margin-bottom: 14px; }
+        .sec-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+        .sec-title { font-size: 13px; font-weight: 700; }
+        .sec-cnt { font-size: 11px; color: var(--primary-color, #03a9f4); font-weight: 700; }
+        .search { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; margin-bottom: 7px; }
+        .pick-list { max-height: 145px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        .pick-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card-background-color); border: 1px solid transparent; cursor: pointer; }
+        .pick-row.selected { border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.55); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
+        .pick-txt { min-width: 0; flex: 1; }
+        .pick-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pick-sub { font-size: 10px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 9px; }
+        .field { display: flex; flex-direction: column; gap: 3px; }
+        .field label { font-size: 10px; color: var(--secondary-text-color); font-weight: 600; }
+        .field input { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 12px; width: 100%; box-sizing: border-box; }
+        .field input[type="color"] { height: 31px; padding: 2px 4px; cursor: pointer; }
+        .presets-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+        .tpl-btn { border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); border-radius: 999px; padding: 5px 10px; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+        .tpl-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+        .tpl-btn.add { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14); border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45); color: var(--primary-color, #03a9f4); }
+        .presets-list { display: flex; flex-direction: column; gap: 6px; }
+        .preset-card { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); }
+        .c-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+        .p-info { min-width: 0; flex: 1; }
+        .p-name { font-size: 13px; font-weight: 700; }
+        .p-meta { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; }
+        .p-ctrls { display: flex; gap: 4px; flex-shrink: 0; }
+        .icon-btn { background: var(--card-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 8px; width: 28px; height: 28px; cursor: pointer; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+        .icon-btn.danger:hover { border-color: var(--error-color, #db4437); color: var(--error-color, #db4437); }
+        .empty-box { font-size: 12px; color: var(--secondary-text-color); text-align: center; padding: 12px 8px; border-radius: 10px; background: var(--secondary-background-color); }
+        .ed-top { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; }
+        .back-btn { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 10px; padding: 7px 10px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .icon-inp { width: 44px; text-align: center; padding: 7px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-size: 15px; }
+        .name-inp { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 13px; font-weight: 600; }
+        .svc-hint { font-size: 11px; color: var(--secondary-text-color); padding: 8px 10px; border-radius: 10px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08); margin-top: 10px; line-height: 1.4; }
+        .dlg-status { display: none; margin: 0 20px 10px; padding: 8px 12px; border-radius: 10px; font-size: 12px; }
+        .dlg-status.ok { color: var(--success-color, #4caf50); background: rgba(76, 175, 80, 0.14); }
+        .dlg-status.error { color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.14); }
+        .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--divider-color); }
+        .foot-link { font-size: 12px; color: var(--primary-color, #03a9f4); text-decoration: none; }
+        .foot-btns { display: flex; gap: 8px; }
+        .btn { border: none; border-radius: 10px; padding: 8px 15px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .btn.secondary { background: var(--secondary-background-color); color: var(--primary-text-color); }
+        .btn.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .btn:disabled { opacity: 0.55; cursor: default; }
+      </style>
+      <dialog id="hdd-native">
+        <div class="modal" role="document">
+          <div class="modal-head">
+            <div class="modal-title">🏡 Heim & Alltag – 1-Klick-Lichtsignal</div>
+            <button id="hdd-close" class="close-btn" type="button" aria-label="Schließen">✕</button>
+          </div>
+
+          <div class="modal-body">
+            <div id="hdd-loading" class="dlg-loading">Lade Lampen, Schalter & Vorlagen…</div>
+
+            <div id="hdd-main" style="display:none;">
+              <div class="box">
+                <div class="sec-bar">
+                  <span class="sec-title">1. Standard-Lampen / Schalter</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span id="hdd-def-lcnt" class="sec-cnt">0 gewählt</span>
+                    <button id="hdd-def-test" class="tpl-btn" type="button" style="padding:3px 9px;">▶ Test</button>
+                  </div>
+                </div>
+                <input id="hdd-def-search" class="search" type="search" placeholder="Lampe oder Schaltsteckdose suchen…" />
+                <div id="hdd-def-lights" class="pick-list"></div>
+
+                <div class="grid-4">
+                  <div class="field">
+                    <label for="hdd-def-color">Farbe</label>
+                    <input id="hdd-def-color" type="color" value="#007AFF" />
+                  </div>
+                  <div class="field">
+                    <label for="hdd-def-bri">Helligkeit %</label>
+                    <input id="hdd-def-bri" type="number" min="1" max="100" value="100" />
+                  </div>
+                  <div class="field">
+                    <label for="hdd-def-blinks">Blinks</label>
+                    <input id="hdd-def-blinks" type="number" min="1" max="10" value="3" />
+                  </div>
+                  <div class="field">
+                    <label for="hdd-def-pulse">Puls (ms)</label>
+                    <input id="hdd-def-pulse" type="number" min="200" max="2000" step="50" value="500" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="sec-bar">
+                <span class="sec-title">2. Lichtsignal-Vorlagen (für Klingel, Post, Müll & Co.)</span>
+                <span id="hdd-presets-cnt" class="sec-cnt">0 Vorlagen</span>
+              </div>
+
+              <div class="presets-bar">
+                <button id="hdd-tpl-klingel" class="tpl-btn" type="button">🔔 Klingel</button>
+                <button id="hdd-tpl-post" class="tpl-btn" type="button">📬 Briefkasten</button>
+                <button id="hdd-tpl-muell" class="tpl-btn" type="button">🗑️ Mülltonne</button>
+                <button id="hdd-tpl-wasch" class="tpl-btn" type="button">🧺 Waschmaschine</button>
+                <button id="hdd-tpl-custom" class="tpl-btn add" type="button">➕ Eigene</button>
+              </div>
+
+              <div id="hdd-presets-list" class="presets-list"></div>
+
+              <div class="svc-hint">
+                💡 <b>Dienst für Automationen:</b> <code>wohnsinnig_vernetzt.licht_signal</code> – friert automatisch den aktuellen Zustand ein, blinkt und stellt die exakte alte Stimmung wieder her.
+              </div>
+            </div>
+
+            <div id="hdd-editor" style="display:none;">
+              <div class="ed-top">
+                <button id="hdd-ed-back" class="back-btn" type="button">← Zurück</button>
+                <input id="hdd-p-icon" class="icon-inp" type="text" value="🔔" maxlength="4" />
+                <input id="hdd-p-name" class="name-inp" type="text" placeholder="Name (z. B. Klingel)" />
+              </div>
+
+              <div class="grid-4" style="margin-top:0;margin-bottom:12px;">
+                <div class="field">
+                  <label for="hdd-p-color">Farbe</label>
+                  <input id="hdd-p-color" type="color" value="#007AFF" />
+                </div>
+                <div class="field">
+                  <label for="hdd-p-bri">Helligkeit %</label>
+                  <input id="hdd-p-bri" type="number" min="1" max="100" value="100" />
+                </div>
+                <div class="field">
+                  <label for="hdd-p-blinks">Blinks</label>
+                  <input id="hdd-p-blinks" type="number" min="1" max="10" value="3" />
+                </div>
+                <div class="field">
+                  <label for="hdd-p-pulse">Puls (ms)</label>
+                  <input id="hdd-p-pulse" type="number" min="200" max="2000" step="50" value="500" />
+                </div>
+              </div>
+
+              <div class="box" style="margin-bottom:0;">
+                <div class="sec-bar">
+                  <span class="sec-title">Eigene Lampen (optional – leer = Standard-Lampen)</span>
+                  <span id="hdd-p-lcnt" class="sec-cnt">0 gewählt</span>
+                </div>
+                <input id="hdd-p-search" class="search" type="search" placeholder="Lampe suchen…" />
+                <div id="hdd-p-lights" class="pick-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="hdd-status" class="dlg-status"></div>
+
+          <div class="modal-foot">
+            <a id="hdd-ext-link" class="foot-link" href="/config/integrations/integration/wohnsinnig_vernetzt">Alle Optionen ↗</a>
+            <div class="foot-btns">
+              <button id="hdd-cancel" class="btn secondary" type="button">Abbrechen</button>
+              <button id="hdd-save" class="btn primary" type="button">Speichern</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    `;
+
+    const nativeDlg = this.shadowRoot.getElementById("hdd-native");
+    nativeDlg.addEventListener("click", (ev) => {
+      if (ev.target === nativeDlg) this.close();
+    });
+    nativeDlg.addEventListener("close", () => {
+      this.style.display = "none";
+    });
+    this.shadowRoot.getElementById("hdd-close").addEventListener("click", () => this.close());
+    this.shadowRoot.getElementById("hdd-cancel").addEventListener("click", () => this.close());
+    this.shadowRoot.getElementById("hdd-ext-link").addEventListener("click", () => this.close());
+    this.shadowRoot.getElementById("hdd-save").addEventListener("click", () => this._saveConfig());
+
+    this.shadowRoot.getElementById("hdd-def-search").addEventListener("input", (ev) => {
+      this._lightSearch = ev.target.value || "";
+      this._renderBody();
+    });
+    this.shadowRoot.getElementById("hdd-def-color").addEventListener("input", (ev) => {
+      this._defaultColor = ev.target.value || "#007AFF";
+    });
+    this.shadowRoot.getElementById("hdd-def-bri").addEventListener("change", (ev) => {
+      this._defaultBrightness = Math.max(1, Math.min(100, parseInt(ev.target.value, 10) || 100));
+    });
+    this.shadowRoot.getElementById("hdd-def-blinks").addEventListener("change", (ev) => {
+      this._defaultBlinks = Math.max(1, Math.min(10, parseInt(ev.target.value, 10) || 3));
+    });
+    this.shadowRoot.getElementById("hdd-def-pulse").addEventListener("change", (ev) => {
+      this._defaultPulseMs = Math.max(200, Math.min(2000, parseInt(ev.target.value, 10) || 500));
+    });
+    this.shadowRoot.getElementById("hdd-def-test").addEventListener("click", () =>
+      this._testSignal({
+        entity_ids: this._defaultEntities,
+        color: this._defaultColor,
+        brightness_pct: this._defaultBrightness,
+        blinks: this._defaultBlinks,
+        pulse_ms: this._defaultPulseMs,
+        label: "Standard-Lichtsignal",
+      })
+    );
+
+    this.shadowRoot.getElementById("hdd-tpl-klingel").addEventListener("click", () => this._startNewPreset("klingel"));
+    this.shadowRoot.getElementById("hdd-tpl-post").addEventListener("click", () => this._startNewPreset("briefkasten"));
+    this.shadowRoot.getElementById("hdd-tpl-muell").addEventListener("click", () => this._startNewPreset("muell"));
+    this.shadowRoot.getElementById("hdd-tpl-wasch").addEventListener("click", () => this._startNewPreset("waschmaschine"));
+    this.shadowRoot.getElementById("hdd-tpl-custom").addEventListener("click", () => this._startNewPreset("custom"));
+
+    this.shadowRoot.getElementById("hdd-ed-back").addEventListener("click", () => {
+      if (this._draft && this._editingIndex !== null) this._commitDraft();
+      else {
+        this._editingIndex = null;
+        this._draft = null;
+        this._renderBody();
+      }
+    });
+    this.shadowRoot.getElementById("hdd-p-name").addEventListener("input", (ev) => {
+      if (this._draft) this._draft.name = ev.target.value;
+    });
+    this.shadowRoot.getElementById("hdd-p-icon").addEventListener("input", (ev) => {
+      if (this._draft) this._draft.icon = ev.target.value || "💡";
+    });
+    this.shadowRoot.getElementById("hdd-p-color").addEventListener("input", (ev) => {
+      if (this._draft) this._draft.color = ev.target.value || "#007AFF";
+    });
+    this.shadowRoot.getElementById("hdd-p-bri").addEventListener("change", (ev) => {
+      if (this._draft) this._draft.brightness_pct = Math.max(1, Math.min(100, parseInt(ev.target.value, 10) || 100));
+    });
+    this.shadowRoot.getElementById("hdd-p-blinks").addEventListener("change", (ev) => {
+      if (this._draft) this._draft.blinks = Math.max(1, Math.min(10, parseInt(ev.target.value, 10) || 3));
+    });
+    this.shadowRoot.getElementById("hdd-p-pulse").addEventListener("change", (ev) => {
+      if (this._draft) this._draft.pulse_ms = Math.max(200, Math.min(2000, parseInt(ev.target.value, 10) || 500));
+    });
+    this.shadowRoot.getElementById("hdd-p-search").addEventListener("input", (ev) => {
+      this._presetLightSearch = ev.target.value || "";
+      this._renderEditor();
+    });
+  }
+}
+
+if (!customElements.get("wohnsinnig-vernetzt-home-daily-config-dialog")) {
+  customElements.define(
+    "wohnsinnig-vernetzt-home-daily-config-dialog",
+    WohnsinnigVernetztHomeDailyConfigDialog
+  );
+}
+
+window.__wvLastHdOpenTs = 0;
+window.__wvOpenHomeDailyConfigDialog = function (hass) {
+  const now = Date.now();
+  if (now - (window.__wvLastHdOpenTs || 0) < 1200) return;
+  const activeHass = hass || document.querySelector("home-assistant")?.hass;
+  if (!activeHass) return;
+  window.__wvLastHdOpenTs = now;
+  let dlg = document.getElementById("wv-home-daily-config-dialog");
+  if (!dlg) {
+    dlg = document.createElement("wohnsinnig-vernetzt-home-daily-config-dialog");
+    dlg.id = "wv-home-daily-config-dialog";
+    document.body.appendChild(dlg);
+  }
+  dlg.open(activeHass);
+};
+
+// Doppelte Event- & State-Bridge für alle 6 Konfigurations-Dialoge (inkl. Geräte Monitoring & Heim & Alltag)
+if (!window.__wvConfigBridgeV7Initialized) {
+  window.__wvConfigBridgeV7Initialized = true;
   let subscribedConn = null;
   const seenReqBySection = {};
   const seenStateTsBySection = {};
+
+  const closeHaMoreInfo = () => {
+    try {
+      const ha = document.querySelector("home-assistant");
+      const moreInfo = ha?.shadowRoot?.querySelector("ha-more-info-dialog");
+      if (moreInfo && typeof moreInfo.closeDialog === "function") {
+        moreInfo.closeDialog();
+      }
+    } catch (_) {}
+  };
 
   const openSectionDialog = (section, hass, reqUser) => {
     if (document.hidden) return;
     const curUser = hass?.user?.id;
     if (reqUser && curUser && reqUser !== curUser) return;
+    closeHaMoreInfo();
     if (section === "presence") {
       window.__wvOpenPresenceConfigDialog(hass);
     } else if (section === "wakeup") {
@@ -7549,6 +8458,8 @@ if (!window.__wvConfigBridgeV6Initialized) {
       window.__wvOpenPresenceSensorsConfigDialog(hass);
     } else if (section === "device_monitoring") {
       window.__wvOpenMonitoringConfigDialog(hass);
+    } else if (section === "home_daily") {
+      window.__wvOpenHomeDailyConfigDialog(hass);
     }
   };
 

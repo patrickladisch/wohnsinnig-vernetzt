@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_HOME_DAILY,
     DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_PRESENCE,
     DEVICE_SECTION_PRESENCE_SENSORS,
@@ -47,6 +48,7 @@ async def async_setup_entry(
             WohnsinnigVernetztMonitoringStatusSensor(coordinator, entry.entry_id),
             WohnsinnigVernetztMonitoringAlertsCountSensor(coordinator, entry.entry_id),
             WohnsinnigVernetztMonitoringLastEventSensor(coordinator, entry.entry_id),
+            WohnsinnigVernetztLightSignalStatusSensor(coordinator, entry.entry_id),
         ]
     )
 
@@ -653,3 +655,42 @@ class WohnsinnigVernetztMonitoringLastEventSensor(WohnsinnigVernetztEntity, Sens
     def native_value(self) -> str:
         last_ev = self.coordinator.monitoring_manager.last_event_text
         return last_ev[:255] if last_ev else "Keine Ereignisse"
+
+
+class WohnsinnigVernetztLightSignalStatusSensor(WohnsinnigVernetztEntity, SensorEntity):
+    """Zeigt Status, Standard-Lampen, Vorlagen und letztes Signal des 1-Klick-Lichtsignals."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Lichtsignal Status"
+    _unrecorded_attributes = frozenset({"vorlagen", "standard_lampen"})
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_light_signal_status")
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.light_signal_manager.get_status_snapshot()["status"]
+
+    @property
+    def icon(self) -> str:
+        snap = self.coordinator.light_signal_manager.get_status_snapshot()
+        return "mdi:alarm-light" if snap["is_running"] else "mdi:alarm-light-outline"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        snap = self.coordinator.light_signal_manager.get_status_snapshot()
+        return {
+            "laeuft": snap["is_running"],
+            "aktives_signal": snap["active_label"],
+            "standard_lampen": snap["default_lamp_names"],
+            "standard_entity_ids": snap["default_entities"],
+            "standard_farbe": snap["default_color"],
+            "standard_helligkeit_prozent": snap["default_brightness_pct"],
+            "standard_blinks": snap["default_blinks"],
+            "standard_puls_ms": snap["default_pulse_ms"],
+            "vorlagen_anzahl": snap["presets_count"],
+            "vorlagen": snap["presets"],
+            "letztes_signal": snap["last_signal"],
+        }

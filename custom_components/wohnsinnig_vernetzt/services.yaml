@@ -134,3 +134,78 @@ clear_monitoring_log:
 test_monitoring_push:
   name: Test-Monitoring-Push senden
   description: Sendet sofort eine Test-Push-Benachrichtigung an das gewählte Monitoring-Zielgerät.
+
+licht_signal:
+  name: 1-Klick-Lichtsignal (mit Snapshot)
+  description: Friert automatisch den aktuellen Zustand der gewählten Lampen/Schalter ein, blinkt in der gewünschten Farbe & Helligkeit und stellt danach exakt die alte Stimmung wieder her.
+  fields:
+    entity_id:
+      name: Lampen / Schalter (optional)
+      description: Ziel-Lampen oder Schaltsteckdosen. Leer lassen, um die Standard-Lampen oder die Lampen der Vorlage zu nutzen.
+      required: false
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    preset:
+      name: Gespeicherte Vorlage (optional)
+      description: Name oder ID einer unter „Heim & Alltag“ angelegten Vorlage (z. B. Klingel, Briefkasten, Mülltonne, Waschmaschine).
+      required: false
+      selector:
+        text:
+    rgb_color:
+      name: Farbe (RGB)
+      description: Blinkfarbe für Farblampen (z. B. Blau für Klingel, Gelb für Briefkasten, Grün für Waschmaschine).
+      required: false
+      selector:
+        color_rgb:
+    color:
+      name: Farbe als Hex oder Name (optional)
+      description: Alternativ zu RGB, z. B. #007AFF, rot, blau, gruen, gelb, orange, lila oder weiss.
+      required: false
+      selector:
+        text:
+    brightness_pct:
+      name: Helligkeit (%)
+      description: Helligkeit während des Blinkens (1–100 %).
+      required: false
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    blinks:
+      name: Blink-Anzahl
+      description: Wie oft das Lichtsignal blinken soll (1–10×).
+      required: false
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 10
+          unit_of_measurement: "×"
+    pulse_ms:
+      name: Blink-Dauer pro Impuls (ms)
+      description: Länge jedes Blink-Impulses in Millisekunden (200–2000 ms).
+      required: false
+      default: 500
+      selector:
+        number:
+          min: 200
+          max: 2000
+          step: 50
+          unit_of_measurement: ms
+    color_temp_kelvin:
+      name: Farbtemperatur in Kelvin (optional)
+      description: Optional für reine Weißlicht-Lampen (z. B. 4000 K), falls keine RGB-Farbe gesetzt ist.
+      required: false
+      selector:
+        number:
+          min: 1500
+          max: 9000
+          step: 100
+          unit_of_measurement: K

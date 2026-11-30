@@ -58,6 +58,10 @@ from .const import (
     DEFAULT_WAKEUP_SUNRISE_COLOR,
     DEFAULT_PV_BATTERY_ENTITY,
     DEFAULT_PV_INVERT_SURPLUS,
+    DEFAULT_LIGHT_SIGNAL_BLINKS,
+    DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+    DEFAULT_LIGHT_SIGNAL_COLOR,
+    DEFAULT_LIGHT_SIGNAL_PULSE_MS,
     DEFAULT_MONITORING_PUSH_ENABLED,
     DEFAULT_PV_SURPLUS_ENTITY,
     DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT,
@@ -111,6 +115,12 @@ from .presence_sensors import (
 from .device_monitoring import (
     DeviceMonitoringManager,
     normalize_monitoring_rules,
+)
+from .light_signal import (
+    LightSignalManager,
+    normalize_signal_color_hex,
+    normalize_signal_entities,
+    normalize_signal_presets,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -343,6 +353,12 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         monitoring_rules: list[dict] | None = None,
         monitoring_push_enabled: bool = DEFAULT_MONITORING_PUSH_ENABLED,
         monitoring_notify_services: list[str] | None = None,
+        light_signal_entities: list[str] | None = None,
+        light_signal_color: str = DEFAULT_LIGHT_SIGNAL_COLOR,
+        light_signal_brightness_pct: int = DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+        light_signal_blinks: int = DEFAULT_LIGHT_SIGNAL_BLINKS,
+        light_signal_pulse_ms: int = DEFAULT_LIGHT_SIGNAL_PULSE_MS,
+        light_signal_presets: list[dict] | None = None,
         default_target: str = BROWSER_TARGET,
     ) -> None:
         super().__init__(
@@ -457,6 +473,8 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         self.presence_sensors_config_request_user: str | None = None
         self.monitoring_config_request_id: int = 0
         self.monitoring_config_request_user: str | None = None
+        self.home_daily_config_request_id: int = 0
+        self.home_daily_config_request_user: str | None = None
         self._persisted_presence_enabled: bool = False
         self._persisted_paused_automations: list[str] = []
         self.presence_manager = PresenceSimulationManager(
@@ -537,6 +555,22 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             get_notify_services=self._resolve_active_monitoring_notify_services,
             rules=normalize_monitoring_rules(monitoring_rules or []),
             push_enabled=self._config_monitoring_push_enabled,
+        )
+
+        self._config_ls_color = normalize_signal_color_hex(light_signal_color)
+        self._config_ls_brightness = max(1, min(100, int(light_signal_brightness_pct or DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT)))
+        self._config_ls_blinks = max(1, min(10, int(light_signal_blinks or DEFAULT_LIGHT_SIGNAL_BLINKS)))
+        self._config_ls_pulse_ms = max(200, min(2000, int(light_signal_pulse_ms or DEFAULT_LIGHT_SIGNAL_PULSE_MS)))
+        self.light_signal_manager = LightSignalManager(
+            hass=hass,
+            on_update=self.async_update_listeners,
+            on_persist=self._async_save_state,
+            default_entities=normalize_signal_entities(light_signal_entities or []),
+            default_color=self._config_ls_color,
+            default_brightness_pct=self._config_ls_brightness,
+            default_blinks=self._config_ls_blinks,
+            default_pulse_ms=self._config_ls_pulse_ms,
+            presets=normalize_signal_presets(light_signal_presets or []),
         )
         self._state_loaded: bool = False
 
@@ -730,6 +764,31 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                     self.monitoring_notify_services = [
                         str(s) for s in raw_mon_notify if s
                     ]
+            if (
+                isinstance(stored.get("light_signal_color"), str)
+                and stored.get("last_config_ls_color") == self._config_ls_color
+            ):
+                self.light_signal_manager.default_color = normalize_signal_color_hex(
+                    stored["light_signal_color"]
+                )
+            if (
+                isinstance(stored.get("light_signal_brightness"), int)
+                and stored.get("last_config_ls_brightness") == self._config_ls_brightness
+            ):
+                self.light_signal_manager.default_brightness_pct = max(
+                    1, min(100, stored["light_signal_brightness"])
+                )
+            if (
+                isinstance(stored.get("light_signal_blinks"), int)
+                and stored.get("last_config_ls_blinks") == self._config_ls_blinks
+            ):
+                self.light_signal_manager.default_blinks = max(
+                    1, min(10, stored["light_signal_blinks"])
+                )
+            if isinstance(stored.get("light_signal_selected_preset"), str):
+                pid = stored["light_signal_selected_preset"]
+                if not pid or self.light_signal_manager.find_preset(pid) is not None:
+                    self.light_signal_manager.selected_preset_id = pid
 
         self._state_loaded = True
 
@@ -825,6 +884,13 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                     if self._config_monitoring_notify_services is not None
                     else None
                 ),
+                "light_signal_color": self.light_signal_manager.default_color,
+                "last_config_ls_color": self._config_ls_color,
+                "light_signal_brightness": self.light_signal_manager.default_brightness_pct,
+                "last_config_ls_brightness": self._config_ls_brightness,
+                "light_signal_blinks": self.light_signal_manager.default_blinks,
+                "last_config_ls_blinks": self._config_ls_blinks,
+                "light_signal_selected_preset": self.light_signal_manager.selected_preset_id,
             }
         )
 

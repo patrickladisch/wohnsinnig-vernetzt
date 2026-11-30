@@ -1,4 +1,4 @@
-"""Basis-Entität und 8-Bereiche-Gerätestruktur für Wohnsinnig vernetzt."""
+"""Basis-Entität und 9-Bereiche-Gerätestruktur für Wohnsinnig vernetzt."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from .const import (
     DEVICE_SECTION_AUDIO,
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_HOME_DAILY,
     DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_PRESENCE,
     DEVICE_SECTION_PRESENCE_SENSORS,
@@ -62,6 +63,11 @@ SECTION_DEVICE_SPECS: dict[str, dict[str, str]] = {
     DEVICE_SECTION_MONITORING: {
         "name": "Wohnsinnig vernetzt – Geräte Monitoring",
         "model": "Geräte-, Sensor- & Offline-Monitoring",
+        "config_url": DEVICE_INTEGRATION_CONFIG_URL,
+    },
+    DEVICE_SECTION_HOME_DAILY: {
+        "name": "Wohnsinnig vernetzt – Heim & Alltag",
+        "model": "Heim & Alltag – Lichtsignal & Alltagshelfer",
         "config_url": DEVICE_INTEGRATION_CONFIG_URL,
     },
 }

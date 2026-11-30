@@ -31,6 +31,12 @@ from .const import (
     CONF_BATTERY_THRESHOLD,
     CONF_BLUEPRINTS_URL,
     CONF_DEFAULT_TARGET,
+    CONF_LIGHT_SIGNAL_BLINKS,
+    CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+    CONF_LIGHT_SIGNAL_COLOR,
+    CONF_LIGHT_SIGNAL_ENTITIES,
+    CONF_LIGHT_SIGNAL_PRESETS,
+    CONF_LIGHT_SIGNAL_PULSE_MS,
     CONF_LOGO_URL,
     CONF_MONITORING_NOTIFY_SERVICES,
     CONF_MONITORING_PUSH_ENABLED,
@@ -70,6 +76,10 @@ from .const import (
     DEFAULT_BATTERY_PUSH_TIME,
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_BLUEPRINTS_URL,
+    DEFAULT_LIGHT_SIGNAL_BLINKS,
+    DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+    DEFAULT_LIGHT_SIGNAL_COLOR,
+    DEFAULT_LIGHT_SIGNAL_PULSE_MS,
     DEFAULT_LOGO_URL,
     DEFAULT_MONITORING_PUSH_ENABLED,
     DEFAULT_NOTIFY_SERVICES,
@@ -109,6 +119,7 @@ from .const import (
     SERVICE_START_WAKEUP,
     SERVICE_CLEAR_MONITORING_LOG,
     SERVICE_EVALUATE_PRESENCE_SENSORS,
+    SERVICE_LIGHT_SIGNAL,
     SERVICE_TEST_MONITORING_PUSH,
     SERVICE_EVALUATE_PV,
     SERVICE_RESET_PV_DAILY,
@@ -146,6 +157,12 @@ from .presence_sensors import (
 from .device_monitoring import (
     get_monitorable_entities,
     normalize_monitoring_rules,
+)
+from .light_signal import (
+    get_signal_light_candidates,
+    normalize_signal_color_hex,
+    normalize_signal_entities,
+    normalize_signal_presets,
 )
 from .notify_helpers import get_notify_choices
 
@@ -258,6 +275,7 @@ class WohnsinnigVernetztEpisodesView(HomeAssistantView):
                 "pv": coordinator.pv_manager.get_status_snapshot(),
                 "presence_sensors": coordinator.presence_sensors_manager.get_overview_snapshot(),
                 "device_monitoring": coordinator.monitoring_manager.get_status_snapshot(),
+                "home_daily": coordinator.light_signal_manager.get_status_snapshot(),
                 "spotify_show_id": coordinator.spotify_show_id,
                 "spotify_show_url": coordinator.spotify_show_url,
                 "target_entity": coordinator.target_entity,
@@ -899,6 +917,110 @@ class WohnsinnigVernetztMonitoringLogView(HomeAssistantView):
         return self.json({"error": "Unbekannte Aktion."}, status_code=400)
 
 
+class WohnsinnigVernetztHomeDailyConfigView(HomeAssistantView):
+    """Liefert und speichert Standard-Lampen und Lichtsignal-Vorlagen für Heim & Alltag."""
+
+    url = f"/api/{DOMAIN}/home_daily_config"
+    name = f"api:{DOMAIN}:home_daily_config"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        try:
+            hass: HomeAssistant = request.app["hass"]
+            coordinator = _get_coordinator(hass)
+            if coordinator is None:
+                return self.json({"error": "Integration nicht geladen."}, status_code=503)
+
+            lsm = coordinator.light_signal_manager
+            return self.json(
+                {
+                    "light_signal_entities": list(lsm.default_entities),
+                    "light_signal_color": lsm.default_color,
+                    "light_signal_brightness_pct": lsm.default_brightness_pct,
+                    "light_signal_blinks": lsm.default_blinks,
+                    "light_signal_pulse_ms": lsm.default_pulse_ms,
+                    "light_signal_presets": list(lsm.presets),
+                    "available_lights": get_signal_light_candidates(hass),
+                }
+            )
+        except Exception as err:
+            _LOGGER.exception("Fehler in home_daily_config GET")
+            return self.json({"error": f"Serverfehler: {err}"}, status_code=500)
+
+    async def post(self, request: web.Request) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        entries = hass.config_entries.async_entries(DOMAIN)
+        if not entries:
+            return self.json({"error": "Kein Config Entry gefunden."}, status_code=404)
+        entry = entries[0]
+
+        try:
+            payload = await request.json()
+        except ValueError:
+            return self.json({"error": "Ungültiges JSON."}, status_code=400)
+
+        entities = normalize_signal_entities(payload.get("light_signal_entities"))
+        color = normalize_signal_color_hex(payload.get("light_signal_color"))
+        try:
+            bri = max(1, min(100, int(payload.get("light_signal_brightness_pct", DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT))))
+        except (TypeError, ValueError):
+            bri = DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT
+        try:
+            blinks = max(1, min(10, int(payload.get("light_signal_blinks", DEFAULT_LIGHT_SIGNAL_BLINKS))))
+        except (TypeError, ValueError):
+            blinks = DEFAULT_LIGHT_SIGNAL_BLINKS
+        try:
+            pulse_ms = max(200, min(2000, int(payload.get("light_signal_pulse_ms", DEFAULT_LIGHT_SIGNAL_PULSE_MS))))
+        except (TypeError, ValueError):
+            pulse_ms = DEFAULT_LIGHT_SIGNAL_PULSE_MS
+        presets = normalize_signal_presets(payload.get("light_signal_presets") or [])
+
+        merged = {**entry.data, **entry.options}
+        merged[CONF_LIGHT_SIGNAL_ENTITIES] = entities
+        merged[CONF_LIGHT_SIGNAL_COLOR] = color
+        merged[CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT] = bri
+        merged[CONF_LIGHT_SIGNAL_BLINKS] = blinks
+        merged[CONF_LIGHT_SIGNAL_PULSE_MS] = pulse_ms
+        merged[CONF_LIGHT_SIGNAL_PRESETS] = presets
+
+        hass.config_entries.async_update_entry(entry, options=merged)
+        return self.json({"status": "ok", "presets_count": len(presets)})
+
+
+class WohnsinnigVernetztHomeDailyTriggerView(HomeAssistantView):
+    """Löst sofort ein Lichtsignal (Vorlage oder benutzerdefiniert) aus Dialog oder Karte aus."""
+
+    url = f"/api/{DOMAIN}/home_daily_trigger"
+    name = f"api:{DOMAIN}:home_daily_trigger"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        coordinator = _get_coordinator(hass)
+        if coordinator is None:
+            return self.json({"error": "Integration nicht geladen."}, status_code=503)
+
+        try:
+            payload = await request.json()
+        except ValueError:
+            return self.json({"error": "Ungültiges JSON."}, status_code=400)
+
+        try:
+            await coordinator.light_signal_manager.async_trigger_signal(
+                entity_ids=payload.get("entity_ids"),
+                preset=payload.get("preset"),
+                rgb_color=payload.get("rgb_color"),
+                color=payload.get("color"),
+                brightness_pct=payload.get("brightness_pct"),
+                blinks=payload.get("blinks"),
+                pulse_ms=payload.get("pulse_ms"),
+                label=str(payload.get("label") or ""),
+            )
+        except HomeAssistantError as err:
+            return self.json({"error": str(err)}, status_code=400)
+        return self.json({"status": "ok"})
+
+
 LEGACY_ENTITY_UNIQUE_ID_SUFFIXES = (
     "_send_feedback",
     "_feedback_message",
@@ -978,6 +1100,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         WohnsinnigVernetztPresenceSensorsConfigView,
         WohnsinnigVernetztMonitoringConfigView,
         WohnsinnigVernetztMonitoringLogView,
+        WohnsinnigVernetztHomeDailyConfigView,
+        WohnsinnigVernetztHomeDailyTriggerView,
     ):
         if view_cls.name not in registered_views:
             hass.http.register_view(view_cls())
@@ -1079,6 +1203,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             config.get(CONF_MONITORING_PUSH_ENABLED, DEFAULT_MONITORING_PUSH_ENABLED)
         ),
         monitoring_notify_services=config.get(CONF_MONITORING_NOTIFY_SERVICES),
+        light_signal_entities=config.get(CONF_LIGHT_SIGNAL_ENTITIES),
+        light_signal_color=str(
+            config.get(CONF_LIGHT_SIGNAL_COLOR, DEFAULT_LIGHT_SIGNAL_COLOR)
+        ),
+        light_signal_brightness_pct=int(
+            config.get(
+                CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+                DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+            )
+        ),
+        light_signal_blinks=int(
+            config.get(CONF_LIGHT_SIGNAL_BLINKS, DEFAULT_LIGHT_SIGNAL_BLINKS)
+        ),
+        light_signal_pulse_ms=int(
+            config.get(CONF_LIGHT_SIGNAL_PULSE_MS, DEFAULT_LIGHT_SIGNAL_PULSE_MS)
+        ),
+        light_signal_presets=config.get(CONF_LIGHT_SIGNAL_PRESETS),
         default_target=config.get(CONF_DEFAULT_TARGET, BROWSER_TARGET),
     )
 
@@ -1363,6 +1504,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _handle_test_monitoring_push,
         )
 
+    if not hass.services.has_service(DOMAIN, SERVICE_LIGHT_SIGNAL):
+        async def _handle_light_signal(call: ServiceCall) -> None:
+            coord = _get_coordinator(hass)
+            if coord is None:
+                raise HomeAssistantError("Wohnsinnig vernetzt ist nicht aktiv.")
+            data = call.data
+            await coord.light_signal_manager.async_trigger_signal(
+                entity_ids=data.get("entity_id") or data.get("entity_ids"),
+                preset=data.get("preset"),
+                rgb_color=data.get("rgb_color"),
+                color=data.get("color"),
+                color_temp_kelvin=data.get("color_temp_kelvin"),
+                brightness_pct=data.get("brightness_pct"),
+                blinks=data.get("blinks"),
+                pulse_ms=data.get("pulse_ms"),
+                label=str(data.get("name") or ""),
+            )
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_LIGHT_SIGNAL,
+            _handle_light_signal,
+        )
+
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -1403,6 +1568,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             SERVICE_EVALUATE_PRESENCE_SENSORS,
             SERVICE_CLEAR_MONITORING_LOG,
             SERVICE_TEST_MONITORING_PUSH,
+            SERVICE_LIGHT_SIGNAL,
         ):
             if hass.services.has_service(DOMAIN, svc):
                 hass.services.async_remove(DOMAIN, svc)

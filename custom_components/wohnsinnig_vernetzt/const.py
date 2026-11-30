@@ -1,7 +1,7 @@
 """Konstanten für Wohnsinnig vernetzt."""
 
 DOMAIN = "wohnsinnig_vernetzt"
-VERSION = "2.13.0"
+VERSION = "2.14.0"
 
 DEFAULT_RSS_URL = "https://anchor.fm/s/111a8abd0/podcast/rss"
 DEFAULT_BLUEPRINTS_URL = "https://www.wohnsinnigvernetzt.de/"
@@ -98,6 +98,7 @@ DEVICE_SECTION_WAKEUP = "wakeup"
 DEVICE_SECTION_PV = "pv"
 DEVICE_SECTION_PRESENCE_SENSORS = "presence_sensors"
 DEVICE_SECTION_MONITORING = "device_monitoring"
+DEVICE_SECTION_HOME_DAILY = "home_daily"
 
 DEVICE_NAME = "Wohnsinnig vernetzt – Audio & Podcast"
 DEVICE_MODEL = "Podcast: Wohnsinnig vernetzt"
@@ -263,3 +264,33 @@ EVENT_MONITORING_RECOVERED = f"{DOMAIN}_monitoring_recovered"
 
 SERVICE_CLEAR_MONITORING_LOG = "clear_monitoring_log"
 SERVICE_TEST_MONITORING_PUSH = "test_monitoring_push"
+
+# Heim & Alltag – 1-Klick-Lichtsignal mit automatischem Snapshot
+LIGHT_SIGNAL_COLOR_PRESETS = {
+    "blau": ("🔵 Blau", "#007AFF"),
+    "rot": ("🔴 Rot", "#FF3B30"),
+    "gruen": ("🟢 Grün", "#34C759"),
+    "gelb": ("🟡 Gelb", "#FFCC00"),
+    "orange": ("🟠 Orange", "#FF9500"),
+    "lila": ("🟣 Lila", "#AF52DE"),
+    "tuerkis": ("🩵 Türkis", "#32ADE6"),
+    "pink": ("🩷 Pink", "#FF2D55"),
+    "weiss": ("⚪ Weiß", "#FFFFFF"),
+}
+
+DEFAULT_LIGHT_SIGNAL_COLOR = "#007AFF"
+DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT = 100
+DEFAULT_LIGHT_SIGNAL_BLINKS = 3
+DEFAULT_LIGHT_SIGNAL_PULSE_MS = 500
+
+CONF_LIGHT_SIGNAL_ENTITIES = "light_signal_entities"
+CONF_LIGHT_SIGNAL_COLOR = "light_signal_color"
+CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT = "light_signal_brightness_pct"
+CONF_LIGHT_SIGNAL_BLINKS = "light_signal_blinks"
+CONF_LIGHT_SIGNAL_PULSE_MS = "light_signal_pulse_ms"
+CONF_LIGHT_SIGNAL_PRESETS = "light_signal_presets"
+
+EVENT_LIGHT_SIGNAL_STARTED = f"{DOMAIN}_light_signal_started"
+EVENT_LIGHT_SIGNAL_FINISHED = f"{DOMAIN}_light_signal_finished"
+
+SERVICE_LIGHT_SIGNAL = "licht_signal"

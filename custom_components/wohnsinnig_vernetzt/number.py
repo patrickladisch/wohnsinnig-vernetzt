@@ -8,7 +8,7 @@ from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEVICE_SECTION_CHECKS, DEVICE_SECTION_WAKEUP, DOMAIN
+from .const import DEVICE_SECTION_CHECKS, DEVICE_SECTION_HOME_DAILY, DEVICE_SECTION_WAKEUP, DOMAIN
 from .coordinator import WohnsinnigVernetztCoordinator
 from .entity import WohnsinnigVernetztEntity
 
@@ -28,6 +28,8 @@ async def async_setup_entry(
             WohnsinnigVernetztWakeUpAutoOffNumber(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpPostBrightnessNumber(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpPostKelvinNumber(coordinator, entry.entry_id),
+            WohnsinnigVernetztLightSignalBrightnessNumber(coordinator, entry.entry_id),
+            WohnsinnigVernetztLightSignalBlinksNumber(coordinator, entry.entry_id),
         ]
     )
 
@@ -190,3 +192,59 @@ class WohnsinnigVernetztWakeUpPostKelvinNumber(WohnsinnigVernetztEntity, NumberE
 
     async def async_set_native_value(self, value: float) -> None:
         await self.coordinator.wakeup_manager.async_set_post_kelvin(int(round(value)))
+
+
+class WohnsinnigVernetztLightSignalBrightnessNumber(WohnsinnigVernetztEntity, NumberEntity):
+    """Standard-Helligkeit (%) für das 1-Klick-Lichtsignal."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Lichtsignal-Helligkeit"
+    _attr_icon = "mdi:brightness-7"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 10
+    _attr_native_max_value = 100
+    _attr_native_step = 5
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_mode = NumberMode.BOX
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_signal_brightness")
+
+    @property
+    def native_value(self) -> float:
+        return float(self.coordinator.light_signal_manager.default_brightness_pct)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.light_signal_manager.async_set_default_brightness(
+            int(round(value))
+        )
+
+
+class WohnsinnigVernetztLightSignalBlinksNumber(WohnsinnigVernetztEntity, NumberEntity):
+    """Standard-Blinkanzahl für das 1-Klick-Lichtsignal."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Lichtsignal-Blinkanzahl"
+    _attr_icon = "mdi:counter"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 1
+    _attr_native_max_value = 10
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = "×"
+    _attr_mode = NumberMode.BOX
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_signal_blinks")
+
+    @property
+    def native_value(self) -> float:
+        return float(self.coordinator.light_signal_manager.default_blinks)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.light_signal_manager.async_set_default_blinks(
+            int(round(value))
+        )

@@ -24,6 +24,12 @@ from .const import (
     CONF_BATTERY_PUSH_TIME,
     CONF_BATTERY_THRESHOLD,
     CONF_BLUEPRINTS_URL,
+    CONF_LIGHT_SIGNAL_BLINKS,
+    CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+    CONF_LIGHT_SIGNAL_COLOR,
+    CONF_LIGHT_SIGNAL_ENTITIES,
+    CONF_LIGHT_SIGNAL_PRESETS,
+    CONF_LIGHT_SIGNAL_PULSE_MS,
     CONF_LOGO_URL,
     CONF_MONITORING_NOTIFY_SERVICES,
     CONF_MONITORING_PUSH_ENABLED,
@@ -63,6 +69,10 @@ from .const import (
     DEFAULT_BATTERY_PUSH_TIME,
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_BLUEPRINTS_URL,
+    DEFAULT_LIGHT_SIGNAL_BLINKS,
+    DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+    DEFAULT_LIGHT_SIGNAL_COLOR,
+    DEFAULT_LIGHT_SIGNAL_PULSE_MS,
     DEFAULT_LOGO_URL,
     DEFAULT_MONITORING_FOR_SECONDS,
     DEFAULT_MONITORING_PUSH_ENABLED,
@@ -110,6 +120,13 @@ from .notify_helpers import get_mobile_app_services, get_notify_choices
 from .presence_simulation import (
     normalize_automation_entities,
     normalize_presence_entities,
+)
+from .light_signal import (
+    SIGNAL_DOMAINS,
+    normalize_signal_color_hex,
+    normalize_signal_entities,
+    normalize_signal_preset,
+    normalize_signal_presets,
 )
 from .device_monitoring import (
     MONITORABLE_DOMAINS,
@@ -745,6 +762,76 @@ def _build_device_monitoring_add_schema() -> vol.Schema:
     )
 
 
+def _build_home_daily_defaults_schema(defaults: dict) -> vol.Schema:
+    cur_entities = normalize_signal_entities(defaults.get(CONF_LIGHT_SIGNAL_ENTITIES))
+    return vol.Schema(
+        {
+            vol.Optional(
+                CONF_LIGHT_SIGNAL_ENTITIES, default=cur_entities
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=list(SIGNAL_DOMAINS),
+                    multiple=True,
+                )
+            ),
+            vol.Required(
+                CONF_LIGHT_SIGNAL_COLOR,
+                default=normalize_signal_color_hex(
+                    defaults.get(CONF_LIGHT_SIGNAL_COLOR, DEFAULT_LIGHT_SIGNAL_COLOR)
+                ),
+            ): str,
+            vol.Required(
+                CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+                default=int(
+                    defaults.get(
+                        CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+                        DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT,
+                    )
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+            vol.Required(
+                CONF_LIGHT_SIGNAL_BLINKS,
+                default=int(
+                    defaults.get(CONF_LIGHT_SIGNAL_BLINKS, DEFAULT_LIGHT_SIGNAL_BLINKS)
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
+            vol.Required(
+                CONF_LIGHT_SIGNAL_PULSE_MS,
+                default=int(
+                    defaults.get(
+                        CONF_LIGHT_SIGNAL_PULSE_MS, DEFAULT_LIGHT_SIGNAL_PULSE_MS
+                    )
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=200, max=2000)),
+        }
+    )
+
+
+def _build_home_daily_add_preset_schema() -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required("name", default="Klingel"): str,
+            vol.Optional("icon", default="🔔"): str,
+            vol.Optional("entity_ids", default=[]): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=list(SIGNAL_DOMAINS),
+                    multiple=True,
+                )
+            ),
+            vol.Required("color", default="#007AFF"): str,
+            vol.Required(
+                "brightness_pct", default=DEFAULT_LIGHT_SIGNAL_BRIGHTNESS_PCT
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+            vol.Required("blinks", default=DEFAULT_LIGHT_SIGNAL_BLINKS): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=10)
+            ),
+            vol.Required("pulse_ms", default=DEFAULT_LIGHT_SIGNAL_PULSE_MS): vol.All(
+                vol.Coerce(int), vol.Range(min=200, max=2000)
+            ),
+        }
+    )
+
+
 class WohnsinnigVernetztConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Einrichtungsassistent für Wohnsinnig vernetzt."""
 
@@ -832,12 +919,90 @@ class WohnsinnigVernetztOptionsFlow(config_entries.OptionsFlow):
             current[CONF_MONITORING_NOTIFY_SERVICES] = list(
                 coordinator.get_effective_monitoring_notify_services()
             )
+            lsm = coordinator.light_signal_manager
+            current[CONF_LIGHT_SIGNAL_ENTITIES] = list(lsm.default_entities)
+            current[CONF_LIGHT_SIGNAL_COLOR] = lsm.default_color
+            current[CONF_LIGHT_SIGNAL_BRIGHTNESS_PCT] = lsm.default_brightness_pct
+            current[CONF_LIGHT_SIGNAL_BLINKS] = lsm.default_blinks
+            current[CONF_LIGHT_SIGNAL_PULSE_MS] = lsm.default_pulse_ms
+            current[CONF_LIGHT_SIGNAL_PRESETS] = list(lsm.presets)
         return current
 
     async def async_step_init(self, user_input=None):
         return self.async_show_menu(
             step_id="init",
-            menu_options=["device_monitoring", "presence_sensors", "pv", "wakeup", "presence", "monitoring", "podcast"],
+            menu_options=["home_daily", "device_monitoring", "presence_sensors", "pv", "wakeup", "presence", "monitoring", "podcast"],
+        )
+
+    async def async_step_home_daily(self, user_input=None):
+        current = self._current_merged()
+        presets = normalize_signal_presets(current.get(CONF_LIGHT_SIGNAL_PRESETS))
+        opts = ["home_daily_defaults", "home_daily_add_preset"]
+        if presets:
+            opts.append("home_daily_delete_preset")
+        return self.async_show_menu(step_id="home_daily", menu_options=opts)
+
+    async def async_step_home_daily_defaults(self, user_input=None):
+        current = self._current_merged()
+        if user_input is not None:
+            merged = {**current, **user_input}
+            merged[CONF_LIGHT_SIGNAL_ENTITIES] = normalize_signal_entities(
+                merged.get(CONF_LIGHT_SIGNAL_ENTITIES)
+            )
+            merged[CONF_LIGHT_SIGNAL_COLOR] = normalize_signal_color_hex(
+                merged.get(CONF_LIGHT_SIGNAL_COLOR)
+            )
+            return self.async_create_entry(title="", data=merged)
+
+        return self.async_show_form(
+            step_id="home_daily_defaults",
+            data_schema=_build_home_daily_defaults_schema(current),
+        )
+
+    async def async_step_home_daily_add_preset(self, user_input=None):
+        current = self._current_merged()
+        if user_input is not None:
+            presets = normalize_signal_presets(current.get(CONF_LIGHT_SIGNAL_PRESETS))
+            new_p = normalize_signal_preset(user_input, index=len(presets) + 1)
+            if new_p is not None:
+                presets.append(new_p)
+            merged = {**current, CONF_LIGHT_SIGNAL_PRESETS: presets}
+            return self.async_create_entry(title="", data=merged)
+
+        return self.async_show_form(
+            step_id="home_daily_add_preset",
+            data_schema=_build_home_daily_add_preset_schema(),
+        )
+
+    async def async_step_home_daily_delete_preset(self, user_input=None):
+        current = self._current_merged()
+        presets = normalize_signal_presets(current.get(CONF_LIGHT_SIGNAL_PRESETS))
+        if user_input is not None:
+            to_del = set(user_input.get("delete_ids") or [])
+            remaining = [p for p in presets if p["id"] not in to_del]
+            merged = {**current, CONF_LIGHT_SIGNAL_PRESETS: remaining}
+            return self.async_create_entry(title="", data=merged)
+
+        del_opts = [
+            selector.SelectOptionDict(
+                value=p["id"],
+                label=f"{p.get('icon', '💡')} {p['name']} ({p['blinks']}×)",
+            )
+            for p in presets
+        ]
+        schema = vol.Schema(
+            {
+                vol.Optional("delete_ids", default=[]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=del_opts,
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="home_daily_delete_preset", data_schema=schema
         )
 
     async def async_step_device_monitoring(self, user_input=None):

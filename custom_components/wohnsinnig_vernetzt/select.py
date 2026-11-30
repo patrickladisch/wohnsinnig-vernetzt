@@ -17,6 +17,7 @@ from .const import (
     BROWSER_TARGET_LABEL,
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_HOME_DAILY,
     DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_WAKEUP,
     DOMAIN,
@@ -26,6 +27,7 @@ from .const import (
     WAKEUP_MODE_LABELS,
     WAKEUP_MODE_REACH_100,
     WAKEUP_POST_MODE_LABELS,
+    LIGHT_SIGNAL_COLOR_PRESETS,
     WAKEUP_POST_NONE,
     NOTIFY_NONE,
 )
@@ -98,6 +100,8 @@ async def async_setup_entry(
             WohnsinnigVernetztWakeUpDaysSelect(coordinator, entry.entry_id),
             WohnsinnigVernetztWakeUpPostModeSelect(coordinator, entry.entry_id),
             WohnsinnigVernetztMonitoringNotifyDeviceSelect(coordinator, entry.entry_id),
+            WohnsinnigVernetztLightSignalPresetSelect(coordinator, entry.entry_id),
+            WohnsinnigVernetztLightSignalColorSelect(coordinator, entry.entry_id),
         ]
     )
 
@@ -935,3 +939,80 @@ class WohnsinnigVernetztMonitoringNotifyDeviceSelect(WohnsinnigVernetztEntity, S
         if not svc_id or svc_id == "__multi__":
             return
         await self.coordinator.async_set_monitoring_notify_target(svc_id)
+
+
+class WohnsinnigVernetztLightSignalPresetSelect(WohnsinnigVernetztEntity, SelectEntity):
+    """Wählt eine gespeicherte Lichtsignal-Vorlage (z. B. Klingel, Briefkasten, Mülltonne)."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Lichtsignal-Vorlage"
+    _attr_icon = "mdi:palette-swatch-outline"
+
+    _DEFAULT_LABEL = "⚙️ Standard-Einstellungen"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_signal_preset")
+
+    def _option_map(self) -> dict[str, str]:
+        mapping: dict[str, str] = {self._DEFAULT_LABEL: "__default__"}
+        for p in self.coordinator.light_signal_manager.presets:
+            lbl = f"{p.get('icon', '💡')} {p['name']} ({p['blinks']}×)"
+            if lbl in mapping:
+                lbl = f"{lbl} [{p['id'][:4]}]"
+            mapping[lbl] = p["id"]
+        return mapping
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._option_map().keys())
+
+    @property
+    def current_option(self) -> str:
+        sel_id = self.coordinator.light_signal_manager.selected_preset_id
+        if sel_id:
+            for lbl, pid in self._option_map().items():
+                if pid == sel_id:
+                    return lbl
+        return self._DEFAULT_LABEL
+
+    async def async_select_option(self, option: str) -> None:
+        pid = self._option_map().get(option, "__default__")
+        await self.coordinator.light_signal_manager.async_set_selected_preset(pid)
+
+
+class WohnsinnigVernetztLightSignalColorSelect(WohnsinnigVernetztEntity, SelectEntity):
+    """Wählt schnell die Standard-Blinkfarbe für das 1-Klick-Lichtsignal."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Lichtsignal-Farbe"
+    _attr_icon = "mdi:palette-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_signal_color")
+
+    @property
+    def options(self) -> list[str]:
+        opts = [label for label, _ in LIGHT_SIGNAL_COLOR_PRESETS.values()]
+        cur_hex = self.coordinator.light_signal_manager.default_color.upper()
+        if not any(hex_v.upper() == cur_hex for _, hex_v in LIGHT_SIGNAL_COLOR_PRESETS.values()):
+            opts.append(f"🎨 Eigene ({cur_hex})")
+        return opts
+
+    @property
+    def current_option(self) -> str:
+        cur_hex = self.coordinator.light_signal_manager.default_color.upper()
+        for label, hex_v in LIGHT_SIGNAL_COLOR_PRESETS.values():
+            if hex_v.upper() == cur_hex:
+                return label
+        return f"🎨 Eigene ({cur_hex})"
+
+    async def async_select_option(self, option: str) -> None:
+        for label, hex_v in LIGHT_SIGNAL_COLOR_PRESETS.values():
+            if label == option:
+                await self.coordinator.light_signal_manager.async_set_default_color(hex_v)
+                return

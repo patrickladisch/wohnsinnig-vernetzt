@@ -25,6 +25,7 @@
         "title": "Wohnsinnig vernetzt konfigurieren",
         "description": "Wähle den Bereich, den du anpassen möchtest.",
         "menu_options": {
+          "home_daily": "🏡 Heim & Alltag (1-Klick-Lichtsignal & Vorlagen)",
           "device_monitoring": "📡 Geräte Monitoring (Offline-Check, Protokoll & Push)",
           "presence_sensors": "👤 Anwesenheitssensoren (Personen & Alarmanlage)",
           "pv": "☀️ PV-Überschuss (Sensoren & Aktionen)",
@@ -196,6 +197,43 @@
         "title": "Überwachung löschen",
         "data": {
           "delete_ids": "Zu löschende Überwachungen"
+        }
+      },
+      "home_daily": {
+        "title": "Heim & Alltag – 1-Klick-Lichtsignal",
+        "description": "Lege Standard-Lampen und beliebig viele Lichtsignal-Vorlagen (z. B. Klingel, Briefkasten, Mülltonne, Waschmaschine) fest.",
+        "menu_options": {
+          "home_daily_defaults": "💡 Standard-Lampen & Standard-Blinkverhalten",
+          "home_daily_add_preset": "➕ Neue Lichtsignal-Vorlage anlegen",
+          "home_daily_delete_preset": "🗑️ Lichtsignal-Vorlage löschen"
+        }
+      },
+      "home_daily_defaults": {
+        "title": "Standard-Einstellungen Lichtsignal",
+        "data": {
+          "light_signal_entities": "Standard-Lampen / Schalter",
+          "light_signal_color": "Standard-Farbe (Hex oder Name, z. B. #007AFF oder blau)",
+          "light_signal_brightness_pct": "Standard-Helligkeit (%)",
+          "light_signal_blinks": "Standard-Blinkanzahl",
+          "light_signal_pulse_ms": "Blink-Dauer pro Impuls (ms)"
+        }
+      },
+      "home_daily_add_preset": {
+        "title": "Neue Lichtsignal-Vorlage",
+        "data": {
+          "name": "Name der Vorlage (z. B. Klingel, Briefkasten, Waschmaschine)",
+          "icon": "Emoji / Icon (z. B. 🔔, 📬, 🗑️, 🧺)",
+          "entity_ids": "Lampen / Schalter (leer = Standard-Lampen)",
+          "color": "Farbe (Hex oder Name, z. B. #007AFF, rot, gruen, gelb)",
+          "brightness_pct": "Helligkeit (%)",
+          "blinks": "Blink-Anzahl",
+          "pulse_ms": "Blink-Dauer pro Impuls (ms)"
+        }
+      },
+      "home_daily_delete_preset": {
+        "title": "Lichtsignal-Vorlage löschen",
+        "data": {
+          "delete_ids": "Zu löschende Vorlagen"
         }
       }
     },

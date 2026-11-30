@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     DEVICE_SECTION_BLUEPRINTS,
     DEVICE_SECTION_CHECKS,
+    DEVICE_SECTION_HOME_DAILY,
     DEVICE_SECTION_MONITORING,
     DEVICE_SECTION_PRESENCE,
     DEVICE_SECTION_PRESENCE_SENSORS,
@@ -49,6 +50,9 @@ async def async_setup_entry(
             WohnsinnigVernetztOpenMonitoringConfigButton(coordinator, entry.entry_id),
             WohnsinnigVernetztTestMonitoringPushButton(coordinator, entry.entry_id),
             WohnsinnigVernetztClearMonitoringLogButton(coordinator, entry.entry_id),
+            # Heim & Alltag
+            WohnsinnigVernetztOpenHomeDailyConfigButton(coordinator, entry.entry_id),
+            WohnsinnigVernetztTestLightSignalButton(coordinator, entry.entry_id),
             # Blueprints
             WohnsinnigVernetztImportBlueprintButton(coordinator, entry.entry_id),
             WohnsinnigVernetztImportAllBlueprintsButton(coordinator, entry.entry_id),
@@ -491,3 +495,55 @@ class WohnsinnigVernetztClearMonitoringLogButton(WohnsinnigVernetztEntity, Butto
 
     async def async_press(self) -> None:
         await self.coordinator.monitoring_manager.async_clear_log()
+
+
+class WohnsinnigVernetztOpenHomeDailyConfigButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Öffnet direkt den modernen Konfigurations-Dialog für Heim & Alltag (Lichtsignal & Vorlagen)."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Konfiguration öffnen"
+    _attr_icon = "mdi:tune-variant"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_open_config")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "wv_open_config": "home_daily",
+            "open_request_id": self.coordinator.home_daily_config_request_id,
+            "open_request_user": self.coordinator.home_daily_config_request_user,
+        }
+
+    async def async_press(self) -> None:
+        user_id = self._context.user_id if self._context else None
+        self.coordinator.home_daily_config_request_id += 1
+        self.coordinator.home_daily_config_request_user = user_id
+        self.async_write_ha_state()
+        self.hass.bus.async_fire(
+            EVENT_OPEN_CONFIG,
+            {
+                "section": "home_daily",
+                "entry_id": self._entry_id,
+                "request_id": self.coordinator.home_daily_config_request_id,
+                "user_id": user_id,
+            },
+        )
+
+
+class WohnsinnigVernetztTestLightSignalButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Löst sofort das gewählte Lichtsignal (mit automatischem Snapshot & Restore) zum Testen aus."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_name = "Lichtsignal testen"
+    _attr_icon = "mdi:alarm-light-outline"
+
+    def __init__(
+        self, coordinator: WohnsinnigVernetztCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id, "home_daily_test_light_signal")
+
+    async def async_press(self) -> None:
+        await self.coordinator.light_signal_manager.async_trigger_selected_or_default()

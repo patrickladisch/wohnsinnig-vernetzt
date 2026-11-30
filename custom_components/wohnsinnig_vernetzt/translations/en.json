@@ -25,6 +25,7 @@
         "title": "Configure Wohnsinnig vernetzt",
         "description": "Choose the section you want to configure.",
         "menu_options": {
+          "home_daily": "🏡 Home & Daily (1-Click Light Signal & Presets)",
           "device_monitoring": "📡 Device Monitoring (Offline Check, Log & Push)",
           "presence_sensors": "👤 Presence Sensors (People & Alarm)",
           "pv": "☀️ PV Surplus (Sensors & Actions)",
@@ -190,6 +191,42 @@
         "title": "Delete Monitor",
         "data": {
           "delete_ids": "Monitors to remove"
+        }
+      },
+      "home_daily": {
+        "title": "Home & Daily – 1-Click Light Signal",
+        "menu_options": {
+          "home_daily_defaults": "💡 Default lights & blink settings",
+          "home_daily_add_preset": "➕ Add light signal preset",
+          "home_daily_delete_preset": "🗑️ Delete light signal preset"
+        }
+      },
+      "home_daily_defaults": {
+        "title": "Default Light Signal Settings",
+        "data": {
+          "light_signal_entities": "Default lights / switches",
+          "light_signal_color": "Default color (hex or name)",
+          "light_signal_brightness_pct": "Default brightness (%)",
+          "light_signal_blinks": "Default blinks",
+          "light_signal_pulse_ms": "Pulse duration (ms)"
+        }
+      },
+      "home_daily_add_preset": {
+        "title": "Add Light Signal Preset",
+        "data": {
+          "name": "Preset name",
+          "icon": "Emoji / icon",
+          "entity_ids": "Lights / switches (empty = default lights)",
+          "color": "Color (hex or name)",
+          "brightness_pct": "Brightness (%)",
+          "blinks": "Blinks",
+          "pulse_ms": "Pulse duration (ms)"
+        }
+      },
+      "home_daily_delete_preset": {
+        "title": "Delete Light Signal Preset",
+        "data": {
+          "delete_ids": "Presets to remove"
         }
       }
     },
