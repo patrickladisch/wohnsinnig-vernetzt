@@ -500,7 +500,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         self._config_wakeup_post_brightness_pct = max(1, min(100, int(wakeup_post_brightness_pct or DEFAULT_WAKEUP_POST_BRIGHTNESS_PCT)))
         self._config_wakeup_post_kelvin = max(1500, min(9000, int(wakeup_post_kelvin or DEFAULT_WAKEUP_POST_KELVIN)))
         self._config_wakeup_post_color_hex = normalize_post_wakeup_hex(wakeup_post_color_hex)
-        self._persisted_wakeup_enabled: bool = False
+        self._persisted_wakeup_enabled: bool = True
         self._persisted_wakeup_paused: list[str] = []
 
         self.wakeup_manager = WakeUpLightManager(
@@ -572,6 +572,11 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             default_pulse_ms=self._config_ls_pulse_ms,
             presets=normalize_signal_presets(light_signal_presets or []),
         )
+        self._presence_initialized: bool = False
+        self._wakeup_initialized: bool = False
+        self._pv_initialized: bool = False
+        self._ps_initialized: bool = False
+        self._monitoring_initialized: bool = False
         self._state_loaded: bool = False
 
     async def _async_load_state(self) -> None:
@@ -830,13 +835,25 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 "last_config_battery_push_mode": self._config_battery_push_mode,
                 "battery_push_time": self.battery_push_time,
                 "last_config_battery_push_time": self._config_battery_push_time,
-                "presence_enabled": self.presence_manager.enabled,
+                "presence_enabled": (
+                    self.presence_manager.enabled
+                    if self._presence_initialized
+                    else self._persisted_presence_enabled
+                ),
                 "presence_paused_automations": list(
                     self.presence_manager.paused_automations
+                    if self._presence_initialized
+                    else self._persisted_paused_automations
                 ),
-                "wakeup_enabled": self.wakeup_manager.enabled,
+                "wakeup_enabled": (
+                    self.wakeup_manager.enabled
+                    if self._wakeup_initialized
+                    else self._persisted_wakeup_enabled
+                ),
                 "wakeup_paused_automations": list(
                     self.wakeup_manager.paused_automations
+                    if self._wakeup_initialized
+                    else self._persisted_wakeup_paused
                 ),
                 "wakeup_alarm_entity": self.wakeup_manager.alarm_entity,
                 "last_config_wakeup_alarm_entity": self._config_wakeup_alarm_entity,
@@ -862,16 +879,36 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
                 "last_config_wakeup_post_kelvin": self._config_wakeup_post_kelvin,
                 "wakeup_post_color_hex": self.wakeup_manager.post_color_hex,
                 "last_config_wakeup_post_color_hex": self._config_wakeup_post_color_hex,
-                "pv_enabled": self.pv_manager.enabled,
-                "pv_triggered_today": dict(self.pv_manager.triggered_today),
-                "pv_active_rules": list(self.pv_manager.active_rule_ids),
-                "presence_sensors_motion_ts": self.presence_sensors_manager.get_persisted_state_payload()[
-                    "motion_ts"
-                ],
-                "presence_sensors_states": self.presence_sensors_manager.get_persisted_state_payload()[
-                    "states"
-                ],
-                "monitoring_enabled": self.monitoring_manager.enabled,
+                "pv_enabled": (
+                    self.pv_manager.enabled
+                    if self._pv_initialized
+                    else self._persisted_pv_enabled
+                ),
+                "pv_triggered_today": (
+                    dict(self.pv_manager.triggered_today)
+                    if self._pv_initialized
+                    else dict(self._persisted_pv_triggered_today)
+                ),
+                "pv_active_rules": (
+                    list(self.pv_manager.active_rule_ids)
+                    if self._pv_initialized
+                    else list(self._persisted_pv_active_rules)
+                ),
+                "presence_sensors_motion_ts": (
+                    self.presence_sensors_manager.get_persisted_state_payload()["motion_ts"]
+                    if self._ps_initialized
+                    else dict(self._persisted_ps_motion_ts)
+                ),
+                "presence_sensors_states": (
+                    self.presence_sensors_manager.get_persisted_state_payload()["states"]
+                    if self._ps_initialized
+                    else dict(self._persisted_ps_states)
+                ),
+                "monitoring_enabled": (
+                    self.monitoring_manager.enabled
+                    if self._monitoring_initialized
+                    else self._persisted_monitoring_enabled
+                ),
                 "monitoring_push_enabled": self.monitoring_manager.push_enabled,
                 "last_config_monitoring_push_enabled": self._config_monitoring_push_enabled,
                 "monitoring_notify_services": (
@@ -901,6 +938,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             was_enabled=self._persisted_presence_enabled,
             persisted_paused_automations=self._persisted_paused_automations,
         )
+        self._presence_initialized = True
         await self._async_save_state()
         self.async_update_listeners()
 
@@ -918,12 +956,13 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         await self.presence_manager.async_shutdown()
 
     async def async_init_wakeup_light(self) -> None:
-        """Initialisiert den Wake-Up-Light-Zeitplan und räumt ggf. pausierte Automationen auf."""
+        """Initialisiert den Wake-Up-Light-Zeitplan (nach Neustart automatisch AN, sobald Lampen gewählt sind)."""
         await self._async_load_state()
         await self.wakeup_manager.async_initialize(
-            was_enabled=self._persisted_wakeup_enabled,
+            was_enabled=True,
             persisted_paused_automations=self._persisted_wakeup_paused,
         )
+        self._wakeup_initialized = True
         await self._async_save_state()
         self.async_update_listeners()
 
@@ -939,6 +978,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             persisted_triggered_today=self._persisted_pv_triggered_today,
             persisted_active_rule_ids=self._persisted_pv_active_rules,
         )
+        self._pv_initialized = True
         await self._async_save_state()
         self.async_update_listeners()
 
@@ -953,6 +993,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
             persisted_motion_ts=self._persisted_ps_motion_ts,
             persisted_states=self._persisted_ps_states,
         )
+        self._ps_initialized = True
         await self._async_save_state()
         self.async_update_listeners()
 
@@ -966,6 +1007,7 @@ class WohnsinnigVernetztCoordinator(DataUpdateCoordinator[dict]):
         await self.monitoring_manager.async_initialize(
             was_enabled=self._persisted_monitoring_enabled
         )
+        self._monitoring_initialized = True
         await self._async_save_state()
         self.async_update_listeners()
 

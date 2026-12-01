@@ -661,7 +661,7 @@ class WakeUpLightManager:
         )
         self.sunrise_color: bool = bool(sunrise_color)
 
-        self.enabled: bool = False
+        self.enabled: bool = bool(self.entities)
         self.is_running: bool = False
         self.progress_percent: int = 0
         self.current_brightness_percent: int = 0
@@ -717,7 +717,7 @@ class WakeUpLightManager:
 
     async def async_initialize(
         self,
-        was_enabled: bool = False,
+        was_enabled: bool = True,
         persisted_paused_automations: list[str] | None = None,
     ) -> None:
         """Stellt nach Neustart pausierte Automationen sauber wieder her und plant den Wecker."""

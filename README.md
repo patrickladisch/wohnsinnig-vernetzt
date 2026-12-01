@@ -2,7 +2,7 @@
 
 Die offizielle Smart-Home-Integration zum Podcast **Wohnsinnig vernetzt** (von Niels und Patrick – [wohnsinnigvernetzt.de](https://www.wohnsinnigvernetzt.de)).
 
-## Features (v2.14.1)
+## Features (v2.14.2)
 - **Heim & Alltag – 1-Klick-Lichtsignal (`wohnsinnig_vernetzt.licht_signal`):** Universeller Dienst für Klingel, Briefkasten, Mülltonne oder Waschmaschine. Friert automatisch den exakten Lichtzustand (An/Aus, Helligkeit, Farbe/Kelvin, Effekt) ein, blinkt in deiner Wunschfarbe und stellt danach die alte Stimmung exakt wieder her – inkl. Vorlagen-Manager & Dashboard-Karte.
 - **Geräte Monitoring (Offline- & Zustands-Überwachung mit Protokoll & Handy-Push):** Überwache beliebige Lampen, Schalter, Sensoren oder Geräte auf definierte Zustände (z. B. `unavailable`/`unknown` wenn eine Lampe offline geht, `off`, `on`, eigene Zustände oder jede Änderung). Schreibt alle Änderungen dauerhaft ins Protokoll und schickt auf Wunsch einen Push ans frei wählbare Handy.
 - **Kombinierte Anwesenheitssensoren (Personen & Alarmanlage):** Erstelle beliebig viele eigene `binary_sensor`-Entitäten (z. B. für dich, Frau, Kind) plus den automatischen Sammel-Sensor `Jemand zuhause`. Kombiniert GPS/Person, WLAN (Router-Tracker oder Handy-SSID), Bewegungsmelder-Timeout (keine Bewegung seit X Min) und optionale Extras – perfekt als fehlalarmfreier Auslöser für Alarmanlagen.
