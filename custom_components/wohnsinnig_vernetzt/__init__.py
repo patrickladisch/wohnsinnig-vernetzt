@@ -159,10 +159,12 @@ from .device_monitoring import (
     normalize_monitoring_rules,
 )
 from .light_signal import (
+    build_preset_button_unique_id,
     get_signal_light_candidates,
     normalize_signal_color_hex,
     normalize_signal_entities,
     normalize_signal_presets,
+    resolve_preset_button_entity_id,
 )
 from .notify_helpers import get_notify_choices
 
@@ -932,6 +934,17 @@ class WohnsinnigVernetztHomeDailyConfigView(HomeAssistantView):
                 return self.json({"error": "Integration nicht geladen."}, status_code=503)
 
             lsm = coordinator.light_signal_manager
+            entries = hass.config_entries.async_entries(DOMAIN)
+            entry_id = entries[0].entry_id if entries else getattr(lsm, "entry_id", None)
+            enriched_presets = [
+                {
+                    **p,
+                    "button_entity_id": resolve_preset_button_entity_id(
+                        hass, entry_id, p
+                    ),
+                }
+                for p in lsm.presets
+            ]
             return self.json(
                 {
                     "light_signal_entities": list(lsm.default_entities),
@@ -939,7 +952,7 @@ class WohnsinnigVernetztHomeDailyConfigView(HomeAssistantView):
                     "light_signal_brightness_pct": lsm.default_brightness_pct,
                     "light_signal_blinks": lsm.default_blinks,
                     "light_signal_pulse_ms": lsm.default_pulse_ms,
-                    "light_signal_presets": list(lsm.presets),
+                    "light_signal_presets": enriched_presets,
                     "available_lights": get_signal_light_candidates(hass),
                 }
             )
@@ -1040,6 +1053,12 @@ def _cleanup_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
     }
     ps_prefix = f"{entry.entry_id}_presence_sensor_"
 
+    active_ls_btn_uids = {
+        build_preset_button_unique_id(entry.entry_id, p["id"])
+        for p in normalize_signal_presets(config.get(CONF_LIGHT_SIGNAL_PRESETS) or [])
+    }
+    ls_btn_prefix = f"{entry.entry_id}_home_daily_preset_btn_"
+
     for reg_entry in list(er.async_entries_for_config_entry(ent_reg, entry.entry_id)):
         uid = reg_entry.unique_id or ""
         if (
@@ -1049,6 +1068,8 @@ def _cleanup_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
         ):
             ent_reg.async_remove(reg_entry.entity_id)
         elif uid.startswith(ps_prefix) and uid not in active_ps_uids:
+            ent_reg.async_remove(reg_entry.entity_id)
+        elif uid.startswith(ls_btn_prefix) and uid not in active_ls_btn_uids:
             ent_reg.async_remove(reg_entry.entity_id)
 
 
@@ -1227,6 +1248,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator.setup_battery_push_schedule()
     entry.async_on_unload(coordinator.async_shutdown_timers)
     domain_data["coordinator"] = coordinator
+    coordinator.light_signal_manager.entry_id = entry.entry_id
     domain_data[entry.entry_id] = coordinator
 
     # Interaktive Companion-App-Push-Buttons direkt verarbeiten (ohne eigene Automation!)

@@ -58,6 +58,52 @@ _COLOR_NAME_MAP: dict[str, tuple[int, int, int]] = {
 }
 
 
+def _ha_slugify(text: str) -> str:
+    """Erzeugt einen zu Home Assistant identischen Entitäts-Slug."""
+    try:
+        from homeassistant.util import slugify as ha_slugify
+
+        return ha_slugify(str(text or ""))
+    except Exception:
+        s = str(text or "").strip().lower()
+        for src, dst in (("ä", "a"), ("ö", "o"), ("ü", "u"), ("ß", "ss")):
+            s = s.replace(src, dst)
+        return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+
+
+def build_preset_button_unique_id(entry_id: str, preset_id: str) -> str:
+    """Eindeutige unique_id für den automatischen Button einer Lichtsignal-Vorlage."""
+    return f"{entry_id}_home_daily_preset_btn_{preset_id}"
+
+
+def predict_preset_button_entity_id(preset_name: str, preset_id: str = "") -> str:
+    """Berechnet die erwartete HA-Button-Entitäts-ID (z. B. button.wohnsinnig_vernetzt_heim_alltag_lichtsignal_pink_test)."""
+    slug = _ha_slugify(preset_name) or _ha_slugify(preset_id) or "vorlage"
+    return f"button.wohnsinnig_vernetzt_heim_alltag_lichtsignal_{slug}"
+
+
+def resolve_preset_button_entity_id(
+    hass: HomeAssistant,
+    entry_id: str | None,
+    preset: dict[str, Any],
+) -> str:
+    """Liefert die echte registrierte button.*-Entity-ID aus HA (oder die exakte Vorschau-ID)."""
+    if entry_id:
+        try:
+            from homeassistant.helpers import entity_registry as er
+
+            ent_reg = er.async_get(hass)
+            uid = build_preset_button_unique_id(entry_id, str(preset.get("id") or ""))
+            existing = ent_reg.async_get_entity_id("button", DOMAIN, uid)
+            if existing:
+                return existing
+        except Exception:
+            pass
+    return predict_preset_button_entity_id(
+        str(preset.get("name") or ""), str(preset.get("id") or "")
+    )
+
+
 def _local_hhmm() -> str:
     try:
         from homeassistant.util import dt as dt_util
@@ -683,7 +729,17 @@ class LightSignalManager:
             "default_blinks": self.default_blinks,
             "default_pulse_ms": self.default_pulse_ms,
             "selected_preset_id": self.selected_preset_id,
-            "presets": list(self.presets),
+            "presets": [
+                {
+                    **p,
+                    "button_entity_id": resolve_preset_button_entity_id(
+                        self.hass,
+                        getattr(self, "entry_id", None),
+                        p,
+                    ),
+                }
+                for p in self.presets
+            ],
             "presets_count": len(self.presets),
             "last_signal": self.last_signal_info,
         }

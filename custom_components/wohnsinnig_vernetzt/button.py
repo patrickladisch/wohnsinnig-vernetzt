@@ -53,6 +53,12 @@ async def async_setup_entry(
             # Heim & Alltag
             WohnsinnigVernetztOpenHomeDailyConfigButton(coordinator, entry.entry_id),
             WohnsinnigVernetztTestLightSignalButton(coordinator, entry.entry_id),
+            *[
+                WohnsinnigVernetztLightSignalPresetButton(
+                    coordinator, entry.entry_id, preset
+                )
+                for preset in coordinator.light_signal_manager.presets
+            ],
             # Blueprints
             WohnsinnigVernetztImportBlueprintButton(coordinator, entry.entry_id),
             WohnsinnigVernetztImportAllBlueprintsButton(coordinator, entry.entry_id),
@@ -547,3 +553,45 @@ class WohnsinnigVernetztTestLightSignalButton(WohnsinnigVernetztEntity, ButtonEn
 
     async def async_press(self) -> None:
         await self.coordinator.light_signal_manager.async_trigger_selected_or_default()
+
+
+class WohnsinnigVernetztLightSignalPresetButton(WohnsinnigVernetztEntity, ButtonEntity):
+    """Eigener 1-Klick-Button pro Lichtsignal-Vorlage – direkt in jeder Automation als Aktion wählbar."""
+
+    _device_section = DEVICE_SECTION_HOME_DAILY
+    _attr_icon = "mdi:alarm-light"
+
+    def __init__(
+        self,
+        coordinator: WohnsinnigVernetztCoordinator,
+        entry_id: str,
+        preset: dict,
+    ) -> None:
+        self._preset_id = str(preset["id"])
+        self._preset_name = str(preset["name"])
+        super().__init__(
+            coordinator, entry_id, f"home_daily_preset_btn_{self._preset_id}"
+        )
+        self._attr_name = f"Lichtsignal {self._preset_name}"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        lsm = self.coordinator.light_signal_manager
+        preset = lsm.find_preset(self._preset_id) or {}
+        targets = preset.get("entity_ids") or lsm.default_entities
+        return {
+            "preset_id": self._preset_id,
+            "vorlage_name": preset.get("name", self._preset_name),
+            "farbe": preset.get("color", lsm.default_color),
+            "helligkeit_prozent": preset.get(
+                "brightness_pct", lsm.default_brightness_pct
+            ),
+            "blinks": preset.get("blinks", lsm.default_blinks),
+            "puls_ms": preset.get("pulse_ms", lsm.default_pulse_ms),
+            "lampen": list(targets),
+        }
+
+    async def async_press(self) -> None:
+        await self.coordinator.light_signal_manager.async_trigger_signal(
+            preset=self._preset_id
+        )

@@ -7880,6 +7880,61 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
     }
   }
 
+  _slugifyPreset(name) {
+    return String(name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/ä/g, "a")
+      .replace(/ö/g, "o")
+      .replace(/ü/g, "u")
+      .replace(/ß/g, "ss")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "vorlage";
+  }
+
+  _presetButtonEntityId(p) {
+    if (p && p.button_entity_id) return p.button_entity_id;
+    return `button.wohnsinnig_vernetzt_heim_alltag_lichtsignal_${this._slugifyPreset(p?.name || p?.id)}`;
+  }
+
+  async _copyEntityId(text, btnEl) {
+    let ok = false;
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch (_) {}
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+    if (btnEl) {
+      const orig = btnEl.textContent;
+      btnEl.textContent = ok ? "✓" : "!";
+      setTimeout(() => {
+        btnEl.textContent = orig;
+      }, 1300);
+    }
+    this._savedMsg = ok
+      ? `Entitäts-ID kopiert: ${text}`
+      : `Zum Kopieren markieren: ${text}`;
+    this._error = "";
+    this._updateFooter();
+  }
+
   _startNewPreset(template) {
     const map = {
       klingel: { name: "Klingel", icon: "🔔", color: "#007AFF", blinks: 3, brightness_pct: 100, pulse_ms: 450 },
@@ -8017,8 +8072,29 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
       meta.className = "p-meta";
       const targetInfo = p.entity_ids?.length ? `${p.entity_ids.length} eigene Lampen` : "Standard-Lampen";
       meta.textContent = `${p.blinks}× • ${p.brightness_pct} % • ${p.pulse_ms} ms • ${targetInfo}`;
+
+      const eidStr = this._presetButtonEntityId(p);
+      const eidRow = document.createElement("div");
+      eidRow.className = "eid-row";
+      const eidCode = document.createElement("code");
+      eidCode.className = "eid-code";
+      eidCode.title = eidStr;
+      eidCode.textContent = eidStr;
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "copy-mini";
+      copyBtn.title = "Button-Entitäts-ID für Automationen kopieren";
+      copyBtn.textContent = "📋";
+      copyBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this._copyEntityId(eidStr, copyBtn);
+      });
+      eidRow.appendChild(eidCode);
+      eidRow.appendChild(copyBtn);
+
       info.appendChild(title);
       info.appendChild(meta);
+      info.appendChild(eidRow);
 
       const ctrls = document.createElement("div");
       ctrls.className = "p-ctrls";
@@ -8077,6 +8153,8 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
     this.shadowRoot.getElementById("hdd-p-blinks").value = String(d.blinks ?? 3);
     this.shadowRoot.getElementById("hdd-p-pulse").value = String(d.pulse_ms ?? 500);
     this.shadowRoot.getElementById("hdd-p-search").value = this._presetLightSearch;
+    const edEid = this.shadowRoot.getElementById("hdd-p-eid");
+    if (edEid) edEid.textContent = this._presetButtonEntityId(d);
 
     this._renderPicker(
       "hdd-p-lights",
@@ -8201,6 +8279,12 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
         .back-btn { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 10px; padding: 7px 10px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
         .icon-inp { width: 44px; text-align: center; padding: 7px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-size: 15px; }
         .name-inp { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font-family: inherit; font-size: 13px; font-weight: 600; }
+        .eid-row { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+        .eid-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; padding: 2px 6px; border-radius: 6px; background: var(--card-background-color); color: var(--primary-color, #03a9f4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: 1; min-width: 0; user-select: all; }
+        .copy-mini { background: var(--card-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 6px; padding: 2px 6px; font-size: 11px; cursor: pointer; flex-shrink: 0; }
+        .copy-mini:hover { border-color: var(--primary-color); }
+        .ed-eid-box { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 10px; background: var(--secondary-background-color); border: 1px solid var(--divider-color); margin-bottom: 11px; }
+        .ed-eid-lbl { font-size: 10px; color: var(--secondary-text-color); font-weight: 600; flex-shrink: 0; }
         .svc-hint { font-size: 11px; color: var(--secondary-text-color); padding: 8px 10px; border-radius: 10px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08); margin-top: 10px; line-height: 1.4; }
         .dlg-status { display: none; margin: 0 20px 10px; padding: 8px 12px; border-radius: 10px; font-size: 12px; }
         .dlg-status.ok { color: var(--success-color, #4caf50); background: rgba(76, 175, 80, 0.14); }
@@ -8271,7 +8355,7 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
               <div id="hdd-presets-list" class="presets-list"></div>
 
               <div class="svc-hint">
-                💡 <b>Dienst für Automationen:</b> <code>wohnsinnig_vernetzt.licht_signal</code> – friert automatisch den aktuellen Zustand ein, blinkt und stellt die exakte alte Stimmung wieder her.
+                💡 <b>Direkt in Automationen nutzbar:</b> Jede gespeicherte Vorlage erhält automatisch einen eigenen Button (<code>button.wohnsinnig_vernetzt_heim_alltag_lichtsignal_…</code>) für <b>Taste drücken</b> – oder nutze flexibel den Dienst <code>wohnsinnig_vernetzt.licht_signal</code>.
               </div>
             </div>
 
@@ -8280,6 +8364,12 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
                 <button id="hdd-ed-back" class="back-btn" type="button">← Zurück</button>
                 <input id="hdd-p-icon" class="icon-inp" type="text" value="🔔" maxlength="4" />
                 <input id="hdd-p-name" class="name-inp" type="text" placeholder="Name (z. B. Klingel)" />
+              </div>
+
+              <div class="ed-eid-box">
+                <span class="ed-eid-lbl">Button-ID:</span>
+                <code id="hdd-p-eid" class="eid-code">button.wohnsinnig_vernetzt_heim_alltag_lichtsignal_vorlage</code>
+                <button id="hdd-p-copy" class="copy-mini" type="button" title="Entitäts-ID kopieren">📋</button>
               </div>
 
               <div class="grid-4" style="margin-top:0;margin-bottom:12px;">
@@ -8379,7 +8469,15 @@ class WohnsinnigVernetztHomeDailyConfigDialog extends HTMLElement {
       }
     });
     this.shadowRoot.getElementById("hdd-p-name").addEventListener("input", (ev) => {
-      if (this._draft) this._draft.name = ev.target.value;
+      if (this._draft) {
+        this._draft.name = ev.target.value;
+        const edEid = this.shadowRoot.getElementById("hdd-p-eid");
+        if (edEid) edEid.textContent = this._presetButtonEntityId(this._draft);
+      }
+    });
+    this.shadowRoot.getElementById("hdd-p-copy").addEventListener("click", (ev) => {
+      if (!this._draft) return;
+      this._copyEntityId(this._presetButtonEntityId(this._draft), ev.currentTarget);
     });
     this.shadowRoot.getElementById("hdd-p-icon").addEventListener("input", (ev) => {
       if (this._draft) this._draft.icon = ev.target.value || "💡";
